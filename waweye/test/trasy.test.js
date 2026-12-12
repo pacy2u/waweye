@@ -305,3 +305,30 @@ test('worker stores the days; refresh writes changed days only and deletes the o
   assert.equal(r.status, 200); assert.match(r.body.daysNote, /nie obsługuje dni/);
   assert.deepEqual(JSON.parse(w.kv.get('trasy:v1:meta')).dayHashes, {});
 });
+
+test('/api/trasa: made-up lines and days are 404 without a Worker call; meta and lookups use the cached meta', async () => {
+  const { routesRefreshHandler, routeHandler, resetRouteState } = require('../lib/handler');
+  const w = await fakeWorker();
+  const built = await fromZip(MINI);
+  const days = { '2026-10-06': { 175: [[3], []] } };
+  resetRouteState();
+  await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now: () => Date.parse('2026-10-06T02:00:00Z'), build: async () => ({ ...built, days, problems: [] }) });
+  resetRouteState();
+  const seen = [];
+  const counting = (url, init) => { seen.push(new URL(url).searchParams.toString()); return w.fetchImpl(url, init); };
+  const get = (q) => call(routeHandler, '/api/trasa?' + q, { env: ENV, fetchImpl: counting });
+  assert.equal((await get('linia=999')).status, 404);
+  assert.equal((await get('linia=1&x=1')).status, 404);
+  assert.equal((await get('dzien=2026-11-01')).status, 404);
+  assert.deepEqual(seen, ['resource=trasy&meta=1'], 'only the one meta read, nothing per made-up value');
+  assert.equal((await get('linia=175&x=' + Math.random())).status, 200);
+  assert.equal((await get('dzien=2026-10-06')).status, 200);
+  assert.equal((await get('meta=1')).status, 200);
+  assert.equal((await get('meta=1&y=2')).status, 200);
+  assert.equal(seen.filter((q) => q.endsWith('meta=1')).length, 1, 'meta=1 comes from the 10-minute cache, not a Worker read each time');
+  assert.equal((await get('linia=../x')).status, 400);
+  // Empty store (no meta): everything is a 404 and the app falls back to the static files.
+  const empty = await fakeWorker(); resetRouteState();
+  assert.equal((await call(routeHandler, '/api/trasa?linia=175', { env: ENV, fetchImpl: empty.fetchImpl })).status, 404);
+  assert.equal((await call(routeHandler, '/api/trasa?meta=1', { env: ENV, fetchImpl: empty.fetchImpl })).status, 404);
+});

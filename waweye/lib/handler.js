@@ -259,14 +259,17 @@ async function routeHandler(req, res, { env = process.env, fetchImpl = fetch } =
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (!env.UPSTREAM_URL) return send(404, { error: 'brak magazynu tras (produkcja bez Workera)' }, 'no-store');
   try {
+    // The meta record (cached in the process for 10 min) says which lines and days exist: anything else is a 404 without
+    // a Worker/KV call, so a flood of made-up ?linia= / ?dzien= values costs one cached meta read, not one KV read each.
+    const m = await routeMeta(env, fetchImpl);
     if (url.searchParams.get('meta') === '1') {
-      const m = await routeMeta(env, fetchImpl, true);
       if (!m) return send(404, { error: 'magazyn tras jest pusty' }, 'no-store');
       return send(200, { source: m.source, valid: m.valid, refreshed: m.refreshed, lines: Object.keys(m.lines || {}).length, days: Object.keys(m.dayHashes || {}) }, 'public, s-maxage=60');
     }
     const day = url.searchParams.get('dzien');
     if (day !== null) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return send(400, { error: 'podaj dzień, np. ?dzien=2026-10-09' }, 'no-store');
+      if (!m || !Object.hasOwn(m.dayHashes || {}, day)) return send(404, { error: 'brak rozkładu na ten dzień' }, 'public, s-maxage=300');
       const r = await workerFetch(env, fetchImpl, 'resource=trasy&dzien=' + day);
       if (r.status === 404) return send(404, { error: 'brak rozkładu na ten dzień' }, 'public, s-maxage=300');
       if (!r.ok) throw new Error(`magazyn tras: HTTP ${r.status}`);
@@ -274,11 +277,12 @@ async function routeHandler(req, res, { env = process.env, fetchImpl = fetch } =
     }
     const line = url.searchParams.get('linia') || '';
     if (!ROUTE_LINE_RE.test(line)) return send(400, { error: 'podaj linię, np. ?linia=175' }, 'no-store');
-    const [r, m] = await Promise.all([workerFetch(env, fetchImpl, 'resource=trasy&linia=' + encodeURIComponent(line)), routeMeta(env, fetchImpl)]);
+    if (!m || !Object.hasOwn(m.lines || {}, line)) return send(404, { error: 'brak trasy tej linii' }, 'public, s-maxage=300');
+    const r = await workerFetch(env, fetchImpl, 'resource=trasy&linia=' + encodeURIComponent(line));
     if (r.status === 404) return send(404, { error: 'brak trasy tej linii' }, 'public, s-maxage=300');
     if (!r.ok) throw new Error(`magazyn tras: HTTP ${r.status}`);
     const body = await r.json();
-    return send(200, { ...body, valid: m && m.valid, refreshed: m && m.refreshed }, 'public, s-maxage=3600, stale-while-revalidate=86400');
+    return send(200, { ...body, valid: m.valid, refreshed: m.refreshed }, 'public, s-maxage=3600, stale-while-revalidate=86400');
   } catch (e) {
     return send(502, { error: e.message }, 'no-store');
   }
