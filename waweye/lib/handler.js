@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const { fetchVehicles, fetchParkings, fetchIncidents, fetchFleet, fetchSport, fetchEvents, normalizeFleet, normalizeParkings, normalizeIncidents, normalizeSport, normalizeEvents } = require('./warsaw');
 const { mockVehicles, mockParkings, mockIncidents, mockFleet, mockSport, mockEvents, MOCK_GEOCODES } = require('./mock');
 const { createGeocoder, workerStore } = require('./geocoding');
@@ -222,9 +223,15 @@ async function gtfsProbeHandler(req, res, { env = process.env, fetchImpl = fetch
 // no connection (2026-10-05). The cron in vercel.json calls /api/odswiez-trasy once a day.
 const GTFS_URL = 'https://gtfs.ztm.waw.pl/last';
 const ROUTE_LINE_RE = /^[A-Za-z0-9-]{1,10}$/;
-const REFRESH_EVERY_MS = 12 * 3600e3; // without CRON_SECRET anyone may call the refresh; it does nothing more often
+const REFRESH_EVERY_MS = 12 * 3600e3; // the refresh needs CRON_SECRET; and it does nothing more often than this
 const ATTEMPT_EVERY_MS = 15 * 60e3; // and one instance does not start another download sooner than this
 let lastAttempt = 0;
+// Constant-time string comparison (a missing or differently sized value is simply not equal).
+const safeEqual = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const x = crypto.createHash('sha256').update(a).digest(), y = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(x, y);
+};
 const resetRouteState = () => { lastAttempt = 0; routeMetaCache = { at: 0, value: undefined }; }; // tests
 let routeMetaCache = { at: 0, value: undefined };
 
@@ -286,9 +293,11 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (!env.UPSTREAM_URL) return send(500, { error: 'brak UPSTREAM_URL: trasy są przechowywane przez Workera' });
   const h = req.headers || {};
-  const secretOk = !!env.UPSTREAM_SECRET && h['x-proxy-secret'] === env.UPSTREAM_SECRET;
-  const cronOk = !!env.CRON_SECRET && h.authorization === `Bearer ${env.CRON_SECRET}`;
-  if (env.CRON_SECRET && !cronOk && !secretOk) return send(401, { error: 'unauthorized' });
+  // Fails closed: without CRON_SECRET the route answers 503 and does nothing (the audit's open-endpoint finding).
+  if (!env.CRON_SECRET) return send(503, { error: 'brak CRON_SECRET: odświeżanie tras jest wyłączone' });
+  const secretOk = !!env.UPSTREAM_SECRET && safeEqual(h['x-proxy-secret'], env.UPSTREAM_SECRET);
+  const cronOk = safeEqual(h.authorization, `Bearer ${env.CRON_SECRET}`);
+  if (!cronOk && !secretOk) return send(401, { error: 'unauthorized' });
   const force = secretOk && url.searchParams.get('wymus') === '1';
   const t0 = now();
   try {
