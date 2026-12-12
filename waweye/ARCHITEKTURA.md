@@ -138,7 +138,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    A["api/vehicles.js<br/>api/parking.js<br/>api/incidents.js<br/>api/fleet.js<br/>api/sport.js<br/>api/wydarzenia.js<br/>api/sprawdz-gtfs.js"]
+    A["api/vehicles.js<br/>api/parking.js<br/>api/incidents.js<br/>api/fleet.js<br/>api/sport.js<br/>api/wydarzenia.js"]
     D["dev-server.js<br/>(lokalnie)"]
     H["lib/handler.js<br/>• tylko GET/HEAD<br/>• MOCK=1 → lib/mock.js<br/>• Cache-Control<br/>• błędy → 502"]
     W["lib/warsaw.js<br/>• requestList: Worker albo bezpośrednio<br/>• timeout 25 s, 1 ponowienie<br/>• normalizacja, strefa Europe/Warsaw<br/>• filtr: wiek ≤ 5 min, bbox Warszawy"]
@@ -161,7 +161,7 @@ Każda funkcja w `api/` to trzy linie, które wołają handler z `lib/handler.js
 | `GET /api/fleet` | `?resource=fleet` | 1 h / 24 h | raz na sesję, po pierwszym kliknięciu pojazdu |
 | `GET /api/sport` | `?resource=sport` + `?resource=geokody` | 30 min / 1 h; 15 s, gdy `pending > 0` | co 30 min (po 20 s, gdy trwa geokodowanie) |
 | `GET /api/wydarzenia` | `?resource=wydarzenia` + `?resource=geokody` | j.w. | j.w. |
-| `GET /api/sprawdz-gtfs` | `?resource=gtfs&probe=1` | bez cache | diagnostyka, ręcznie |
+| `GET /api/sprawdz-gtfs` (tylko `dev-server.js`) | `?resource=gtfs&probe=1` | bez cache | diagnostyka lokalna; na produkcji usunięte po audycie |
 
 Odświeżanie zatrzymuje się w ukrytej karcie przeglądarki i wraca od razu po jej pokazaniu.
 

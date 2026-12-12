@@ -153,12 +153,13 @@ async function fakeWorker() {
   };
   return { kv, writes, env, fetchImpl, handle };
 }
-const call = async (handler, url, opts, headers = {}) => {
+// By default the call carries the cron's bearer token (ENV.CRON_SECRET); other handlers ignore the header.
+const call = async (handler, url, opts, headers = { authorization: 'Bearer c' }) => {
   const res = { headers: {}, statusCode: 0, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = b; } };
   await handler({ method: 'GET', url, headers }, res, opts);
   return { status: res.statusCode, body: JSON.parse(res.body), cache: res.headers['Cache-Control'] };
 };
-const ENV = { UPSTREAM_URL: 'https://w.dev', UPSTREAM_SECRET: 's' };
+const ENV = { UPSTREAM_URL: 'https://w.dev', UPSTREAM_SECRET: 's', CRON_SECRET: 'c' };
 
 test('worker route store: read, write in batches, delete, meta; needs the secret and valid names', async () => {
   const w = await fakeWorker();
@@ -200,7 +201,7 @@ test('refresh: checks the data and writes nothing when it fails; then writes onl
   assert.equal((await call(routeHandler, '/api/trasa?linia=999', { env: ENV, fetchImpl: w.fetchImpl })).status, 404);
   const meta = await call(routeHandler, '/api/trasa?meta=1', { env: ENV, fetchImpl: w.fetchImpl });
   assert.equal(meta.body.lines, 2); assert.equal(meta.body.refreshed, '2026-10-06T02:00:00.000Z'); assert.ok(!('hashes' in meta.body));
-  // Called again within 12 h: nothing happens (anyone may call it when there is no CRON_SECRET).
+  // Called again within 12 h: nothing happens .
   t += 3600e3;
   r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now, build });
   assert.match(r.body.skipped, /niedawno/);
@@ -212,10 +213,16 @@ test('refresh: checks the data and writes nothing when it fails; then writes onl
   t += 24 * 3600e3; resetRouteState(); w.writes.length = 0;
   r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now, build: async () => ({ ...built, lines: built.lines.slice(1), problems: [] }) });
   assert.equal(r.body.deleted, 1); assert.ok(w.writes.includes('-trasy:v1:line:17'));
-  // With CRON_SECRET set only Vercel's cron (or the proxy secret) may run it.
+  // Only Vercel's cron (CRON_SECRET) or the proxy secret may run it; without CRON_SECRET the route is off (fail closed).
   resetRouteState();
-  assert.equal((await call(routesRefreshHandler, '/api/odswiez-trasy', { env: { ...ENV, CRON_SECRET: 'c' }, fetchImpl: w.fetchImpl, now, build })).status, 401);
-  assert.notEqual((await call(routesRefreshHandler, '/api/odswiez-trasy', { env: { ...ENV, CRON_SECRET: 'c' }, fetchImpl: w.fetchImpl, now, build }, { authorization: 'Bearer c' })).status, 401);
+  const noAuth = (env, headers) => call(routesRefreshHandler, '/api/odswiez-trasy', { env, fetchImpl: w.fetchImpl, now, build }, headers);
+  assert.equal((await noAuth(ENV, {})).status, 401);
+  assert.equal((await noAuth(ENV, { authorization: 'Bearer x' })).status, 401);
+  assert.equal((await noAuth(ENV, { authorization: 'Bearer c' })).status, 200);
+  assert.equal((await noAuth(ENV, { 'x-proxy-secret': 's' })).status, 200);
+  const { CRON_SECRET, ...noCron } = ENV;
+  assert.equal((await noAuth(noCron, {})).status, 503);
+  assert.equal((await noAuth(noCron, { authorization: 'Bearer undefined' })).status, 503);
 });
 
 test('refresh falls back to the Worker when the direct download fails; /api/trasa without a Worker is a 404', async () => {
