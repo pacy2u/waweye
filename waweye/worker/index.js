@@ -4,9 +4,10 @@
 // KV binding GEOKODY (added by the deploy workflow): address -> coordinates, see geocodes() below.
 // New open-data portal API: POST {"type": 1|2}, token in the Authorization header.
 const ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_ztm_lokalizacja_pojazdow';
-// Resources without a request body: ?resource=parking | incidents | fleet
+// Resources without a request body: ?resource=parking | toalety | incidents | fleet
 const RESOURCES = {
   parking: 'https://dane.um.warszawa.pl/api/action/get_m_parkingi_wolne_miejsca',
+  toalety: 'https://dane.um.warszawa.pl/api/action/get_m_toalety',
   fleet: 'https://dane.um.warszawa.pl/api/action/get_ztm_pojazdy',
   incidents: 'https://dane.um.warszawa.pl/api/action/get_bin_utrudnienia_drogowe',
   sport: 'https://dane.um.warszawa.pl/api/action/get_bmm_zajecia_sportowe',

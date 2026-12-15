@@ -5,6 +5,7 @@ const ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_ztm_lokalizacja_poj
 const INCIDENTS_ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_bin_utrudnienia_drogowe';
 const FLEET_ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_ztm_pojazdy';
 const PARKING_ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_m_parkingi_wolne_miejsca';
+const TOILETS_ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_m_toalety';
 const SPORT_ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_bmm_zajecia_sportowe';
 const EVENTS_ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_bmm_kalendarz_wydarzen';
 const TYPES = { 1: 'bus', 2: 'tram' };
@@ -170,6 +171,66 @@ async function fetchParkings({ apiKey, fetchImpl = fetch, upstream }) {
   if (!apiKey && !upstream) throw new Error('Missing WARSAW_API_KEY');
   const raw = await requestList({ endpoint: PARKING_ENDPOINT, relayQuery: 'resource=parking', extract: extractParkings, apiKey, fetchImpl, upstream });
   return normalizeParkings(raw);
+}
+
+
+// ---- Public toilets (dataset "Toalety", GeoJSON features, updated weekly) ----
+// The docs show one Feature: {geometry: {coordinates: [lon, lat]}, properties: {zarzadca, typ, lokalizacja, dzielnica,
+// dostepnosc, platnosc, przewijak, godziny, uwagi, ...}}. Accept a bare list, a FeatureCollection or either under result.
+const extractToilets = (b) => {
+  if (Array.isArray(b)) return b;
+  if (!b || typeof b !== 'object') return null;
+  for (const c of [b.features, b.result, b.result && b.result.features]) if (Array.isArray(c)) return c;
+  return Object.values(b).find((v) => Array.isArray(v)) || null;
+};
+// The flags are 0/1 in the docs' example; anything else (empty, a code we do not know) stays unknown instead of a guess.
+const flag = (v) => (v === 1 || v === '1' || v === true ? true : v === 0 || v === '0' || v === false ? false : null);
+const WEEK = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
+// "Poniedziałek: 07:00 - 19:00; Wtorek: 07:00 - 19:00; …; Sobota: nieczynne" -> { day: 'monday'..'sunday' -> text }.
+function parseToiletHours(text) {
+  const out = {};
+  if (typeof text !== 'string') return out;
+  for (const part of text.split(';')) {
+    const i = part.indexOf(':');
+    if (i < 0) continue;
+    const d = WEEK.findIndex((n) => n.toLowerCase() === part.slice(0, i).trim().toLowerCase());
+    const v = part.slice(i + 1).trim();
+    if (d >= 0 && v) out[['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'][d]] = v;
+  }
+  return out;
+}
+const clean = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
+function normalizeToilets(raw) {
+  const out = [];
+  for (const f of raw) {
+    const c = f && f.geometry && f.geometry.coordinates;
+    const lon = Array.isArray(c) ? Number(c[0]) : NaN, lat = Array.isArray(c) ? Number(c[1]) : NaN;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (lat < BBOX.minLat || lat > BBOX.maxLat || lon < BBOX.minLon || lon > BBOX.maxLon) continue;
+    const r = f.properties || {};
+    out.push({
+      id: `wc-${lat.toFixed(5)}-${lon.toFixed(5)}`,
+      lat, lon,
+      place: clean(r.lokalizacja) || 'Toaleta publiczna',
+      type: clean(r.typ),
+      district: clean(r.dzielnica),
+      manager: clean(r.zarzadca),
+      accessible: flag(r.dostepnosc),
+      paid: flag(r.platnosc),
+      changingTable: flag(r.przewijak),
+      hours: parseToiletHours(r.godziny),
+      hoursText: clean(r.godziny),
+      note: clean(r.uwagi),
+      updated: clean(r.aktu_dan),
+    });
+  }
+  return out;
+}
+
+async function fetchToilets({ apiKey, fetchImpl = fetch, upstream }) {
+  if (!apiKey && !upstream) throw new Error('Missing WARSAW_API_KEY');
+  const raw = await requestList({ endpoint: TOILETS_ENDPOINT, relayQuery: 'resource=toalety', extract: extractToilets, apiKey, fetchImpl, upstream });
+  return normalizeToilets(raw);
 }
 
 
@@ -407,4 +468,4 @@ async function fetchVehicles({ apiKey, types = [1, 2], fetchImpl = fetch, upstre
   return { vehicles, errors, received };
 }
 
-module.exports = { fetchVehicles, fetchParkings, fetchIncidents, fetchFleet, fetchSport, fetchEvents, normalize, normalizeFleet, normalizeParkings, normalizeIncidents, normalizeSport, normalizeEvents, organizer, plainText, streetQuery, warsawDate, TYPES };
+module.exports = { fetchVehicles, fetchParkings, fetchToilets, normalizeToilets, fetchIncidents, fetchFleet, fetchSport, fetchEvents, normalize, normalizeFleet, normalizeParkings, normalizeIncidents, normalizeSport, normalizeEvents, organizer, plainText, streetQuery, warsawDate, TYPES };

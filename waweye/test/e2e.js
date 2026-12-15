@@ -359,6 +359,29 @@ function findChromium() {
       assert.equal(await page.locator('.pk').count(), 0);
       assert.ok(await page.evaluate(() => document.getElementById('ppanel').hidden));
     });
+    await step(`${label}: WC button shows toilets, panel has place, hours and facilities, closes the other panels`, async () => {
+      assert.equal(await page.locator('.wc').count(), 0);
+      await page.click('#t-wc'); await page.waitForSelector('.wc'); await page.waitForTimeout(300);
+      assert.equal(await page.getAttribute('#t-wc', 'aria-pressed'), 'true');
+      assert.ok((await page.locator('.wc').count()) >= 5);
+      await page.evaluate(() => { const { state, select } = window.__waweye; select([...state.markers.keys()][0]); });
+      await page.evaluate(() => { const w = window.__waweye; w.selectWc(w.state.toilets.find((t) => t.place.includes('Hale Mirowskie')).id); });
+      const panel = await page.evaluate(() => ({ hidden: document.getElementById('wpanel').hidden, vehicle: document.getElementById('panel').hidden,
+        name: document.getElementById('wp-name').textContent, addr: document.getElementById('wp-addr').textContent, rows: document.getElementById('wp-rows').textContent }));
+      assert.ok(!panel.hidden && panel.vehicle, 'toilet panel replaces the vehicle panel');
+      assert.match(panel.name, /Hale Mirowskie/); assert.match(panel.addr, /Śródmieście/);
+      assert.match(panel.rows, /Dziś/); assert.match(panel.rows, /Płatna.*nie/); assert.match(panel.rows, /Zarządca/);
+      await page.screenshot({ path: `${SHOTS}/waweye-${label}-wc.png` });
+    });
+    await step(`${label}: accessibility (axe): the WC panel`, () => a11y(page));
+    await step(`${label}: WC search filters markers, WC button off hides markers and panel`, async () => {
+      await page.fill('#search', 'skaryszewski'); await page.waitForTimeout(300);
+      assert.equal(await page.locator('.wc').count(), 1);
+      await page.fill('#search', ''); await page.waitForTimeout(300);
+      await page.click('#t-wc'); await page.waitForTimeout(200);
+      assert.equal(await page.locator('.wc').count(), 0);
+      assert.ok(await page.evaluate(() => document.getElementById('wpanel').hidden));
+    });
     // ---- Zones: paid parking (WMS layer, on with the parkings) and the Clean Transport Zone (GeoJSON) ----
     const Z = () => page.evaluate(() => { const { zones } = window.__waweye; let prefs = null; try { prefs = JSON.parse(localStorage.getItem('waweye.strefy')); } catch {}
       return { sppn: zones.sppn, sct: zones.sct, sppnBox: document.getElementById('z-sppn').checked, sctBox: document.getElementById('z-sct').checked,

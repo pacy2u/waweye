@@ -11,7 +11,7 @@ try {
   }
 } catch {}
 
-const { vehiclesHandler, parkingHandler, incidentsHandler, fleetHandler, sportHandler, eventsHandler, gtfsProbeHandler, routeHandler, routesRefreshHandler } = require('./lib/handler');
+const { vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, fleetHandler, sportHandler, eventsHandler, gtfsProbeHandler, routeHandler, routesRefreshHandler } = require('./lib/handler');
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.geojson': 'application/geo+json', '.webp': 'image/webp', '.mp4': 'video/mp4', '.m4a': 'audio/mp4' };
 
@@ -24,6 +24,7 @@ function createServer(opts = {}) {
     const { pathname } = new URL(req.url, 'http://x');
     if (pathname === '/api/vehicles') return vehiclesHandler(req, res, opts);
     if (pathname === '/api/parking') return parkingHandler(req, res, opts);
+    if (pathname === '/api/toalety') return toiletsHandler(req, res, opts);
     if (pathname === '/api/fleet') return fleetHandler(req, res, opts);
     if (pathname === '/api/incidents') return incidentsHandler(req, res, opts);
     if (pathname === '/api/sport') return sportHandler(req, res, opts);

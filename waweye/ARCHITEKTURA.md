@@ -96,6 +96,7 @@ flowchart LR
 | Lokalizacja pojazdów ZTM | `dane.um.warszawa.pl/api/action/get_ztm_lokalizacja_pojazdow` (`{"type":1\|2}`) | Worker | pozycje autobusów i tramwajów | otwarte dane m.st. Warszawy, token |
 | Pojazdy transportu publicznego | `…/get_ztm_pojazdy` | Worker | tabor: model, rocznik, zajezdnia… | j.w. |
 | Wolne miejsca parkingowe | `…/get_m_parkingi_wolne_miejsca` | Worker | parkingi i wolne miejsca | j.w. |
+| Toalety | `…/get_m_toalety` | Worker | toalety publiczne: lokalizacja, godziny, płatność, przewijak | j.w. |
 | Utrudnienia drogowe | `…/get_bin_utrudnienia_drogowe` | Worker | punkty i odcinki utrudnień | j.w. |
 | Zajęcia sportowe | `…/get_bmm_zajecia_sportowe` | Worker | kalendarz sport.um.warszawa.pl | j.w. |
 | Kalendarz wydarzeń | `…/get_bmm_kalendarz_wydarzen` | Worker | wydarzenia um.warszawa.pl | j.w. |
@@ -157,6 +158,7 @@ Każda funkcja w `api/` to trzy linie, które wołają handler z `lib/handler.js
 |---|---|---|---|
 | `GET /api/vehicles?types=1,2` | `?type=1`, `?type=2` (równolegle) | 5 s / 10 s | co 10 s, z animacją ruchu |
 | `GET /api/parking` | `?resource=parking` | 30 s / 60 s | co 60 s, gdy warstwa włączona |
+| `GET /api/toalety` | `?resource=toalety` | 1 h / 24 h | jedno żądanie po włączeniu warstwy, odświeżenie co 1 h (dane zmieniają się tygodniowo) |
 | `GET /api/incidents` | `?resource=incidents` | 60 s / 120 s | co 60 s, gdy warstwa włączona |
 | `GET /api/fleet` | `?resource=fleet` | 1 h / 24 h | raz na sesję, po pierwszym kliknięciu pojazdu |
 | `GET /api/sport` | `?resource=sport` + `?resource=geokody` | 30 min / 1 h; 15 s, gdy `pending > 0` | co 30 min (po 20 s, gdy trwa geokodowanie) |

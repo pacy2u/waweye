@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalize, fetchVehicles, fetchParkings, normalizeParkings, fetchIncidents, normalizeIncidents, fetchFleet, normalizeFleet, fetchSport, normalizeSport, fetchEvents, normalizeEvents, organizer, plainText, streetQuery, warsawDate } = require('../lib/warsaw');
-const { vehiclesHandler, parkingHandler, incidentsHandler, fleetHandler, sportHandler, eventsHandler } = require('../lib/handler');
+const { normalize, fetchVehicles, fetchParkings, normalizeParkings, fetchToilets, normalizeToilets, fetchIncidents, normalizeIncidents, fetchFleet, normalizeFleet, fetchSport, normalizeSport, fetchEvents, normalizeEvents, organizer, plainText, streetQuery, warsawDate } = require('../lib/warsaw');
+const { vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, fleetHandler, sportHandler, eventsHandler } = require('../lib/handler');
 const { createGeocoder, workerStore } = require('../lib/geocoding');
 
 const NOW = Date.parse('2026-10-01T12:00:30+02:00');
@@ -250,6 +250,81 @@ test('parking handler: mock mode and error path', async () => {
   assert.equal(bad.status, 502);
 });
 
+// Example record copied from the dataset documentation ("Toalety").
+const DOC_TOILET = {
+  type: 'Feature', geometry: { type: 'Point', coordinates: [20.9989139996769, 52.2387509992657] },
+  properties: {
+    zarzadca: 'Urząd Dzielnicy Śródmieście', typ: 'toaleta stacjonarna', lokalizacja: 'Mirowski, Hale Mirowskie', dzielnica: 'Śródmieście',
+    dostepnosc: 0, platnosc: 0, przewijak: 0, aktu_dan: 'Kwiecień 2026', poch_dan: 'Centrum Komunikacji Społecznej',
+    godziny: 'Poniedziałek: 07:00 - 19:00; Wtorek: 07:00 - 19:00; Środa: 07:00 - 19:00; Czwartek: 07:00 - 19:00; Piątek: 07:00 - 19:00; Sobota: nieczynne; Niedziela: nieczynne',
+    uwagi: null,
+  },
+};
+
+test('toilets: normalize the documented record (GeoJSON is [lon, lat])', () => {
+  const [t] = normalizeToilets([DOC_TOILET]);
+  assert.equal(t.place, 'Mirowski, Hale Mirowskie'); assert.equal(t.district, 'Śródmieście'); assert.equal(t.type, 'toaleta stacjonarna');
+  assert.equal(t.lat, 52.2387509992657); assert.equal(t.lon, 20.9989139996769);
+  assert.equal(t.id, 'wc-52.23875-20.99891');
+  assert.equal(t.paid, false); assert.equal(t.accessible, false); assert.equal(t.changingTable, false);
+  assert.equal(t.hours.monday, '07:00 - 19:00'); assert.equal(t.hours.friday, '07:00 - 19:00');
+  assert.equal(t.hours.saturday, 'nieczynne'); assert.equal(t.hours.sunday, 'nieczynne');
+  assert.equal(t.note, ''); assert.equal(t.updated, 'Kwiecień 2026');
+});
+
+test('toilets: unknown flags stay unknown, bad or out-of-area points and non-objects are skipped', () => {
+  const props = (p) => ({ ...DOC_TOILET, properties: { ...DOC_TOILET.properties, ...p } });
+  const [a] = normalizeToilets([props({ dostepnosc: '1', platnosc: 1, przewijak: null })]);
+  assert.equal(a.accessible, true); assert.equal(a.paid, true); assert.equal(a.changingTable, null);
+  const [b] = normalizeToilets([props({ godziny: null, lokalizacja: '  ', uwagi: ' czynne sezonowo ' })]);
+  assert.deepEqual(b.hours, {}); assert.equal(b.place, 'Toaleta publiczna'); assert.equal(b.note, 'czynne sezonowo');
+  const out = normalizeToilets([
+    { ...DOC_TOILET, geometry: { coordinates: ['x', 'y'] } }, { ...DOC_TOILET, geometry: { coordinates: [0, 0] } },
+    { ...DOC_TOILET, geometry: null }, { type: 'Feature' }, null, DOC_TOILET,
+  ]);
+  assert.equal(out.length, 1);
+});
+
+test('toilets: direct mode POSTs without a body, token in Authorization, accepts several reply shapes', async () => {
+  for (const reply of [[DOC_TOILET], { type: 'FeatureCollection', features: [DOC_TOILET] }, { result: [DOC_TOILET] }, { result: { features: [DOC_TOILET] } }]) {
+    let seen;
+    const f = async (url, opts) => { seen = { url, opts }; return { ok: true, json: async () => reply }; };
+    const r = await fetchToilets({ apiKey: 'TOK', fetchImpl: f });
+    assert.equal(r.length, 1);
+    assert.equal(seen.url, 'https://dane.um.warszawa.pl/api/action/get_m_toalety');
+    assert.equal(seen.opts.method, 'POST'); assert.equal(seen.opts.headers.Authorization, 'TOK'); assert.equal(seen.opts.body, undefined);
+  }
+});
+
+test('toilets: relay mode asks the worker for resource=toalety', async () => {
+  let seen;
+  const f = async (url, opts) => { seen = { url, opts }; return { ok: true, json: async () => [DOC_TOILET] }; };
+  await fetchToilets({ fetchImpl: f, upstream: { url: 'https://w.dev', secret: 's' } });
+  assert.equal(seen.url, 'https://w.dev?resource=toalety'); assert.equal(seen.opts.headers['x-proxy-secret'], 's');
+  await assert.rejects(fetchToilets({ fetchImpl: async () => ({ ok: true, json: async () => ({ foo: 1 }) }), apiKey: 'k' }), /Unexpected API response: \{"foo":1\}/);
+});
+
+test('toilets handler: mock mode and error path', async () => {
+  const call = (opts) => new Promise((resolve) => {
+    const res = { headers: {}, statusCode: 200, setHeader(k, v) { this.headers[k] = v; }, end(b) { resolve({ status: this.statusCode, body: JSON.parse(b), headers: this.headers }); } };
+    toiletsHandler({ url: '/api/toalety' }, res, opts);
+  });
+  const ok = await call({ env: { MOCK: '1' } });
+  assert.equal(ok.status, 200); assert.ok(ok.body.toilets.length >= 5); assert.match(ok.headers['Cache-Control'], /s-maxage=3600/);
+  const bad = await call({ env: {} });
+  assert.equal(bad.status, 502);
+});
+
+test('worker: toalety resource uses the toilets endpoint without a body', async () => {
+  const { handle } = await import('../worker/index.js');
+  let seen;
+  const res = await handle(new Request('https://w.dev/?resource=toalety', { headers: { 'x-proxy-secret': 's' } }), { PROXY_SECRET: 's', WARSAW_API_KEY: 'TOK' },
+    async (u, init) => { seen = { u, init }; return new Response('[]', { status: 200 }); });
+  assert.equal(res.status, 200);
+  assert.equal(seen.u, 'https://dane.um.warszawa.pl/api/action/get_m_toalety');
+  assert.equal(seen.init.body, undefined); assert.equal(seen.init.headers.Authorization, 'TOK');
+});
+
 test('worker: parking resource uses the parking endpoint without a body', async () => {
   const { handle } = await import('../worker/index.js');
   let seen;
@@ -351,7 +426,7 @@ test('handler: rejects invalid types with 400 and non-GET methods with 405', asy
   assert.equal(mixed.status, 400);
   const dup = await call('/api/vehicles?types=1,1', { env: { MOCK: '1' } });
   assert.equal(dup.status, 200);
-  for (const handler of [vehiclesHandler, parkingHandler, incidentsHandler, fleetHandler, sportHandler, eventsHandler]) {
+  for (const handler of [vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, fleetHandler, sportHandler, eventsHandler]) {
     const r = await new Promise((resolve) => {
       const res = { headers: {}, statusCode: 200, setHeader(k, v) { this.headers[k] = v; }, end(b) { resolve({ status: this.statusCode, headers: this.headers, body: JSON.parse(b) }); } };
       handler({ url: '/x', method: 'POST' }, res, { env: { MOCK: '1' } });

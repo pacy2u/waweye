@@ -91,10 +91,10 @@ a.brand:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .chip.on { --picon-bg: var(--orange); }
 .chip.on .pico rect { fill: #fff; }
 
-#ppanel { position: fixed; z-index: 1000; left: 10px; right: 10px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 40px);
+#ppanel, #wpanel { position: fixed; z-index: 1000; left: 10px; right: 10px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 40px);
   max-width: 420px; max-height: 55vh; overflow: auto; padding: 12px; background: var(--panel);
   border-radius: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
-#ppanel[hidden] { display: none; }
+#ppanel[hidden], #wpanel[hidden] { display: none; }
 .p-head { display: flex; gap: 12px; align-items: center; }
 .p-badge { min-width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-size: 22px; background: #00A878; }
 .p-badge.none { background: #D93025; }
@@ -108,7 +108,11 @@ a.brand:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .pk { color: #fff; font-weight: 800; font-size: 12px; line-height: 22px; text-align: center; border-radius: 6px; min-width: 34px; padding: 0 6px;
   border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); white-space: nowrap; background: #00A878; }
 .pk.none { background: #D93025; } .pk.sel { background: var(--orange); outline: 3px solid rgba(252,76,2,.35); }
-@media (min-width: 700px) { #ppanel { left: 10px; right: auto; } }
+.wc { color: #fff; font-weight: 800; font-size: 12px; line-height: 22px; text-align: center; border-radius: 6px; min-width: 34px; padding: 0 6px;
+  border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); white-space: nowrap; background: #3B6FD6; }
+.wc.sel { background: var(--orange); outline: 3px solid rgba(252,76,2,.35); }
+.wc-badge { background: #3B6FD6; font-size: 18px; }
+@media (min-width: 700px) { #ppanel, #wpanel { left: 10px; right: auto; } }
 
 #ipanel { position: fixed; z-index: 1000; left: 10px; right: 10px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 40px);
   max-width: 420px; max-height: 55vh; overflow: auto; padding: 12px; background: var(--panel);
@@ -125,7 +129,7 @@ a.brand:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .ic.planned { background: #7A8BA6; } .ic.ended { background: #8a8a92; opacity: .8; } .ic.sel { outline: 3px solid rgba(252,76,2,.55); border-color: var(--orange); }
 @media (min-width: 700px) { #ipanel { left: 10px; right: auto; } }
 /* Landscape phones: keep most of the map visible. */
-@media (max-height: 480px) { #panel, #ppanel, #ipanel { max-height: 40vh; } }
+@media (max-height: 480px) { #panel, #ppanel, #wpanel, #ipanel { max-height: 40vh; } }
 
 /* "Show my location" button and the position dot, after Google Maps. */
 .locate { position: fixed; right: 10px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 24px); z-index: 1000;

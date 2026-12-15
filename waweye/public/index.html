@@ -44,6 +44,9 @@
     <button id="t-park" class="chip icon" aria-pressed="false" title="Parkingi: wolne miejsca" aria-label="Parkingi">
       <svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor"/><path d="M9 18V6h4.2a3.8 3.8 0 0 1 0 7.6H9" fill="none" stroke="var(--picon-bg,#242428)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
+    <button id="t-wc" class="chip icon" aria-pressed="false" title="Toalety publiczne (WC)" aria-label="Toalety publiczne">
+      <svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5" fill="currentColor"/><text x="12" y="16" text-anchor="middle" font-size="10.5" font-weight="800" font-family="Arial, Helvetica, sans-serif" fill="var(--picon-bg,#242428)">WC</text></svg>
+    </button>
     <button id="t-inc" class="chip icon" aria-pressed="false" title="Utrudnienia w ruchu drogowym" aria-label="Utrudnienia">
       <svg class="pico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 22.5 20.5h-21z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 9v5.5M12 17.2v.3" stroke="var(--picon-bg,#242428)" stroke-width="2.2" stroke-linecap="round"/></svg>
     </button>
@@ -130,6 +133,18 @@
   </div>
   <div class="p-free"><span id="pp-free" class="p-num"></span><span class="p-of" id="pp-of"></span></div>
   <dl id="pp-rows" class="p-rows"></dl>
+</aside>
+
+<aside id="wpanel" class="sheet" hidden>
+  <div class="p-ctrl">
+    <button class="p-collapse" aria-label="Zwiń szczegóły" title="Zwiń szczegóły" aria-expanded="true" aria-controls="wpanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button id="wclose" aria-label="Zamknij toaletę">×</button>
+  </div>
+  <div class="p-head">
+    <div class="p-badge wc-badge" id="wp-badge">WC</div>
+    <div class="meta"><div id="wp-name" class="p-name"></div><div id="wp-addr" class="p-addr"></div></div>
+  </div>
+  <dl id="wp-rows" class="p-rows"></dl>
 </aside>
 
 <aside id="ipanel" class="sheet" hidden>
