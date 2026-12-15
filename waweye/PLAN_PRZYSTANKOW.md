@@ -83,6 +83,12 @@ Ryzyka:
 - pełne odjazdy per słupek w KV odpadają (pula zapisów, rzędu tysięcy kluczy);
 - renderowanie kilku tysięcy znaczników: rysować tylko przystanki w widoku, od zoomu 15, jeden znacznik na zespół [Zgaduję: sprawdzić, czy mapa używa renderera canvas].
 
+### Wyniki odjazdów na produkcji (właściciel, 2026-12-15, słupek 5070/03) [Pewne]
+- Zbiór zwraca **cały dzień rozkładowy** (tu 04:50–24:05, `sec` do 86700), około 300 kursów dla czterech linii; filtr „od teraz” po stronie aplikacji jest więc potrzebny i działa. Nocne kursy po północy (np. 25:23) wyświetlają się jako 01:23.
+- **Błąd 522 z Cloudflare FRA** wystąpił na początku (kilka słupków, telefon i komputer), przy czym to samo wywołanie z komputera właściciela dawało 200 w 0,23 s; później ustąpił samoistnie [Zgaduję: chwilowy kłopot po stronie miasta]. Panel pokazuje powód i przycisk „Spróbuj ponownie”; Worker opisuje błąd czasem, serwerem i początkiem strony (#130).
+- **Kierunek `R1(W)`, `R2(P)`, `R5(A)`** przy trasach `TZ-…` to kody zajezdni (zjazdy), nie przystanki docelowe; zwykłe kursy mają `TP-…` i nazwę przystanku. Panel pisze „Zjazd do zajezdni R1” [Zgaduję: znaczenie `TZ-` wnioskowane ze wzorca, nie z dokumentacji ZTM].
+- **Brygada:** w obrębie linii numery 1–N są bez zer wiodących, a kolejne z zerami (linia 24: 1–12 i 013–018; linia 23: 1–9 i 010–012); ta sama liczba nie występuje w obu zapisach. Zdjęcie zer wiodących (porównanie liczbowe) jest więc bezpieczne dla fazy 5 [Prawdopodobne]; format `Brigade` w API pojazdów nadal do sprawdzenia.
+
 ## 4. Fazy
 
 | # | Zakres | Rozmiar | Warunek startu |

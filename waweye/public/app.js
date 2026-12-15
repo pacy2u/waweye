@@ -835,7 +835,7 @@
     const key = zespol + '/' + pole, hit = stops.dep.get(key);
     if (hit && hit.data && Date.now() - hit.at < DEP_KEEP) return hit;
     if (hit && hit.pending) return hit.pending;
-    const entry = { at: Date.now(), data: null, error: null };
+    const entry = { at: Date.now(), data: null, error: null, zespol, pole };
     entry.pending = fetch(`/api/odjazdy?zespol=${encodeURIComponent(zespol)}&slupek=${encodeURIComponent(pole)}`)
       .then(async (res) => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error || 'HTTP ' + res.status); entry.data = j; })
       .catch((e) => { entry.error = e.message; })
@@ -845,7 +845,12 @@
   }
   function renderDepartures(box, entry) {
     box.textContent = '';
-    if (entry.error) { box.textContent = 'Nie udało się pobrać odjazdów (' + entry.error + ').'; return; }
+    if (entry.error) {
+      const msg = document.createElement('div'), again = document.createElement('button');
+      msg.textContent = 'Nie udało się pobrać odjazdów (' + entry.error + ').';
+      again.type = 'button'; again.className = 'st-dep-btn'; again.textContent = 'Spróbuj ponownie'; again.onclick = () => showDepartures(entry.zespol, entry.pole, box);
+      box.append(msg, again); return;
+    }
     const { shown, left, total } = wawPrzystanki.nextDepartures(entry.data.departures, wawPrzystanki.warsawSeconds(new Date()), DEP_LIMIT);
     if (!total) { box.textContent = 'Brak odjazdów w rozkładzie.'; return; }
     if (!shown.length) { box.textContent = 'Dziś nie ma już odjazdów wg rozkładu.'; return; }
@@ -853,7 +858,7 @@
     for (const d of shown) {
       const li = document.createElement('li'), t = document.createElement('span'), b = document.createElement('span'), to = document.createElement('span');
       t.className = 'st-dep-time'; t.textContent = d.time; b.className = 'st-line ' + (stops.idx.types[d.line] || 'bus'); b.textContent = d.line;
-      to.className = 'st-dep-to'; to.textContent = d.direction; if (d.minutes < 60) { const m = document.createElement('span'); m.className = 'st-dep-in'; m.textContent = ` za ${d.minutes} min`; to.append(m); }
+      to.className = 'st-dep-to'; to.textContent = wawPrzystanki.directionLabel(d.direction); if (d.minutes < 60) { const m = document.createElement('span'); m.className = 'st-dep-in'; m.textContent = ` za ${d.minutes} min`; to.append(m); }
       li.append(t, b, to); ul.append(li);
     }
     box.append(ul);
@@ -861,14 +866,16 @@
     note.textContent = `Wg rozkładu, nie na żywo${left > shown.length ? ` · jeszcze ${left - shown.length} dziś` : ''}${entry.data.failed ? ' · część linii niedostępna' : ''}.`;
     box.append(note);
   }
-  async function toggleDepartures(g, pole, btn, box) {
-    const open = box.hidden;
-    box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
-    if (!open) return;
+  async function showDepartures(zespol, pole, box) {
     box.textContent = 'Ładuję odjazdy…';
-    const entry = await loadDepartures(g.id, pole);
+    const entry = await loadDepartures(zespol, pole);
     if (!box.isConnected || box.hidden) return;
     renderDepartures(box, entry);
+  }
+  function toggleDepartures(g, pole, btn, box) {
+    const open = box.hidden;
+    box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+    if (open) showDepartures(g.id, pole, box);
   }
   function renderStopPanel() {
     const g = stops.idx.byId.get(stops.selected), list = wawPrzystanki.poles(stops.idx, g);

@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { fetchStopDepartures, normalizeStopLines, normalizeStopDepartures } = require('../lib/warsaw');
 const { departuresHandler } = require('../lib/handler');
-const { warsawSeconds, nextDepartures } = require('../public/przystanki');
+const { warsawSeconds, nextDepartures, directionLabel } = require('../public/przystanki');
 
 const kv = (o) => Object.entries(o).map(([key, value]) => ({ key, value }));
 const LINES = [{ values: kv({ linia: '20' }) }, { values: kv({ linia: '19' }) }, { values: kv({ linia: '20' }) }, { values: kv({ linia: 'zła linia!' }) }];
@@ -125,4 +125,12 @@ test('warsawSeconds and nextDepartures', () => {
   const r = nextDepartures(deps, 3900, 2);
   assert.deepEqual(r.shown.map((d) => [d.sec, d.minutes]), [[4000, 1], [9000, 85]]); assert.equal(r.left, 3); assert.equal(r.total, 4);
   assert.deepEqual(nextDepartures(deps, 90000, 5), { shown: [], left: 0, total: 4 });
+});
+
+test('directionLabel: depot codes are explained, real destinations stay as they are', () => {
+  assert.equal(directionLabel('R1(W)'), 'Zjazd do zajezdni R1');
+  assert.equal(directionLabel('R5(A)'), 'Zjazd do zajezdni R5');
+  assert.equal(directionLabel('Żerań FSO'), 'Żerań FSO');
+  assert.equal(directionLabel('R-1 Kabaty'), 'R-1 Kabaty');
+  assert.equal(directionLabel(null), '');
 });
