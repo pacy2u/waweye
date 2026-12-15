@@ -498,6 +498,16 @@ function findChromium() {
       assert.match(await page.textContent('#st-sub'), new RegExp('Zespół ' + g.id));
       assert.equal(await page.locator('.st-pole').count(), g.poles);
       assert.match(await page.textContent('#stpanel'), /ZTM Warszawa/);
+      const btn = page.locator('.st-dep-btn').first();
+      assert.equal(await btn.getAttribute('aria-expanded'), 'false');
+      await btn.click(); await page.waitForSelector('.st-dep-list li');
+      assert.equal(await btn.getAttribute('aria-expanded'), 'true');
+      assert.ok(await page.locator('.st-dep-list li').count() >= 1, 'departures listed');
+      assert.match(await page.textContent('.st-deps'), /Wg rozkładu, nie na żywo/);
+      const times = await page.$$eval('.st-dep-time', (e) => e.map((x) => x.textContent));
+      assert.deepEqual([...times].sort(), times, 'by time'); assert.ok(times.length <= 6);
+      await btn.click(); assert.ok(await page.locator('.st-deps').first().isHidden(), 'closes again');
+      await btn.click(); await page.waitForSelector('.st-dep-list li');
       await a11y(page);
       await page.screenshot({ path: `${SHOTS}/waweye-${label}-przystanki.png` });
       await page.evaluate(() => { const { state, select } = window.__waweye; select([...state.markers.keys()][0]); });

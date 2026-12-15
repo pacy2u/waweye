@@ -11,7 +11,7 @@ try {
   }
 } catch {}
 
-const { vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, fleetHandler, sportHandler, eventsHandler, gtfsProbeHandler, routeHandler, routesRefreshHandler } = require('./lib/handler');
+const { departuresHandler, vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, fleetHandler, sportHandler, eventsHandler, gtfsProbeHandler, routeHandler, routesRefreshHandler } = require('./lib/handler');
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.geojson': 'application/geo+json', '.webp': 'image/webp', '.mp4': 'video/mp4', '.m4a': 'audio/mp4' };
 
@@ -30,6 +30,7 @@ function createServer(opts = {}) {
     if (pathname === '/api/sport') return sportHandler(req, res, opts);
     if (pathname === '/api/wydarzenia') return eventsHandler(req, res, opts);
     if (pathname === '/api/sprawdz-gtfs') return gtfsProbeHandler(req, res, opts);
+    if (pathname === '/api/odjazdy') return departuresHandler(req, res, opts);
     if (pathname === '/api/trasa') return routeHandler(req, res, opts);
     if (pathname === '/api/odswiez-trasy') return routesRefreshHandler(req, res, opts);
     // Clean URLs like Vercel's cleanUrls: /o-serwisie serves o-serwisie.html.

@@ -41,7 +41,21 @@
     return g.p.map((p) => ({ n: p.n, lines: [...p.l].sort(compareLines).map((l) => ({ l, type: idx.types[l] || 'bus' })) }));
   }
 
-  const api = { compareLines, index, select, poles };
+  // Seconds since midnight in Warsaw (the timetable's clock, whatever the device's time zone is).
+  function warsawSeconds(date) {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+    const g = (t) => +p.find((x) => x.type === t).value;
+    return g('hour') * 3600 + g('minute') * 60 + g('second');
+  }
+
+  // The next `limit` departures from `nowSec` on (the list is by time; "sec" may pass 86400 for night trips) and how many
+  // are left in all; `minutes` is the wait, rounded down.
+  function nextDepartures(departures, nowSec, limit) {
+    const rest = departures.filter((d) => d.sec >= nowSec);
+    return { shown: rest.slice(0, limit).map((d) => ({ ...d, minutes: Math.floor((d.sec - nowSec) / 60) })), left: rest.length, total: departures.length };
+  }
+
+  const api = { compareLines, index, select, poles, warsawSeconds, nextDepartures };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.wawPrzystanki = api;
 })(this);

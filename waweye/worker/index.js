@@ -14,6 +14,15 @@ const RESOURCES = {
   wydarzenia: 'https://dane.um.warszawa.pl/api/action/get_bmm_kalendarz_wydarzen',
 };
 
+// Stop poles (JSON body with the pole): ?resource=slupek-linie | slupek-odjazdy&zespol=5070&slupek=03[&linia=20].
+// The pieces of the departures list: lib/warsaw.js asks for the lines of a pole, then for the departures of each line.
+const STOP_APIS = {
+  'slupek-linie': { url: 'https://dane.um.warszawa.pl/api/action/get_ztm_lista_linii_na_przystanku', line: false },
+  'slupek-odjazdy': { url: 'https://dane.um.warszawa.pl/api/action/get_ztm_odjazdy_linii_z_przystanku', line: true },
+};
+const goodZespol = (v) => typeof v === 'string' && /^\d{3,5}$/.test(v);
+const goodSlupek = (v) => typeof v === 'string' && /^\d{1,3}$/.test(v);
+
 // Official ZTM timetable (GTFS ZIP, ~10 days ahead). ?resource=gtfs streams it through (no parsing, so it fits the free
 // plan's CPU limit); &probe=1 answers only with the upstream status, size, date and the Cloudflare location (colo) the
 // request went out from - the Warsaw servers refuse some locations (the Warsaw API answers 522 to Workers run in the USA).
@@ -123,6 +132,18 @@ async function gtfs(request, fetchImpl, probe) {
   return new Response(res.body, { status: 200, headers });
 }
 
+// POST to the Warsaw API. The docs say "Authorization: token uzytkownika"; try the raw token, then "Bearer <token>" on 401/403.
+async function callWarsaw(env, fetchImpl, url, body) {
+  let res;
+  for (const auth of [env.WARSAW_API_KEY, `Bearer ${env.WARSAW_API_KEY}`]) {
+    res = await fetchImpl(url, body
+      ? { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      : { method: 'POST', headers: { Authorization: auth } });
+    if (res.status !== 401 && res.status !== 403) break;
+  }
+  return res;
+}
+
 export async function handle(request, env, fetchImpl) {
   if (!env.PROXY_SECRET || request.headers.get('x-proxy-secret') !== env.PROXY_SECRET) return json({ error: 'forbidden' }, 403);
   const params = new URL(request.url).searchParams;
@@ -134,6 +155,18 @@ export async function handle(request, env, fetchImpl) {
   if (resource === 'trasy') {
     try { return await routes(request, env, params); } catch (e) { return json({ error: 'kv: ' + e.message }, 502); }
   }
+  if (Object.hasOwn(STOP_APIS, resource)) {
+    const api = STOP_APIS[resource], zespol = params.get('zespol'), slupek = params.get('slupek'), linia = params.get('linia');
+    if (!goodZespol(zespol) || !goodSlupek(slupek) || (api.line && !goodLine(linia))) return json({ error: 'bad zespol, slupek or linia' }, 400);
+    if (!env.WARSAW_API_KEY) return json({ error: 'worker is missing WARSAW_API_KEY' }, 500);
+    const colo = (request.cf && request.cf.colo) || '';
+    try {
+      const res = await callWarsaw(env, fetchImpl, api.url, { busstopId: zespol, busstopNr: slupek, ...(api.line ? { line: linia } : {}) });
+      return new Response(await res.text(), { status: res.status, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
+    } catch (e) {
+      return json({ error: 'upstream: ' + e.message }, 502);
+    }
+  }
   const resourceUrl = Object.hasOwn(RESOURCES, resource) ? RESOURCES[resource] : undefined;
   const type = params.get('type');
   if (!resourceUrl && type !== '1' && type !== '2') return json({ error: 'bad type' }, 400);
@@ -141,14 +174,7 @@ export async function handle(request, env, fetchImpl) {
   // Which Cloudflare location the request went out from: the Warsaw API answers 522 to some of them (monitoring reports it).
   const colo = (request.cf && request.cf.colo) || '';
   try {
-    // The docs say "Authorization: token uzytkownika"; try the raw token, then "Bearer <token>" on 401/403.
-    let res;
-    for (const auth of [env.WARSAW_API_KEY, `Bearer ${env.WARSAW_API_KEY}`]) {
-      res = await fetchImpl(resourceUrl || ENDPOINT, resourceUrl
-        ? { method: 'POST', headers: { Authorization: auth } }
-        : { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ type: Number(type) }) });
-      if (res.status !== 401 && res.status !== 403) break;
-    }
+    const res = await callWarsaw(env, fetchImpl, resourceUrl || ENDPOINT, resourceUrl ? null : { type: Number(type) });
     return new Response(await res.text(), { status: res.status, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
   } catch (e) {
     const r = json({ error: 'upstream: ' + e.message }, 502);

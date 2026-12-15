@@ -155,4 +155,12 @@ function mockEvents() {
   ];
 }
 
-module.exports = { mockFleet, mockVehicles, mockParkings, mockToilets, mockIncidents, mockSport, mockEvents, MOCK_GEOCODES };
+// Departures of a pole in the city's shape: random order, brigade with uneven leading zeros, a night trip after 24:00.
+function mockStopLines() { return [{ values: [{ key: 'linia', value: '20' }] }, { values: [{ key: 'linia', value: '19' }] }]; }
+function mockStopDepartures(line) {
+  const times = line === '19' ? ['23:40:00', '05:10:00', '12:05:00', '24:10:00'] : ['14:30:00', '06:46:00', '09:16:00', '18:05:00', '21:50:00'];
+  return times.map((czas, i) => [{ key: 'czas', value: czas }, { key: 'brygada', value: i % 2 ? '1' : '015' }, { key: 'kierunek', value: line === '19' ? 'Okęcie' : 'Metro Młociny' },
+    { key: 'trasa', value: 'TP-TEST' }, { key: 'symbol_1', value: null }, { key: 'symbol_2', value: null }]);
+}
+
+module.exports = { mockStopLines, mockStopDepartures, mockFleet, mockVehicles, mockParkings, mockToilets, mockIncidents, mockSport, mockEvents, MOCK_GEOCODES };
