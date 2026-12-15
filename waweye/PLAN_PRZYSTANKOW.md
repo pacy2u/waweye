@@ -32,18 +32,32 @@ Do sprawdzenia na telefonie w poziomie: wysokość kolumny (zoom + Strefy + Przy
 | Zbiór | Użycie | Sposób |
 |---|---|---|
 | Lokalizacja przystanków | warstwa na mapie | skrypt `scripts/przystanki.js` (jak `scripts/metro.js` i `scripts/trasy.js`), wynik `public/data/przystanki.json`, grupowanie po zespole, workflow odświeżania jak `waweye-dane-metra.yml`; ładowany dopiero przy zoomie ≥ 14 |
-| Linie dostępne na przystanku | plakietki linii, filtr „linie widocznych pojazdów” | w tym samym pliku (statycznie); alternatywnie wyliczone z GTFS `stop_times`, które odświeżanie i tak czyta |
+| Linie dostępne na przystanku | plakietki linii, filtr „linie widocznych pojazdów” | **zbiór jest zapytaniem per słupek**, nie plikiem zbiorczym (patrz „Specyfikacja zbiorów”); do pliku statycznego wyliczyć linie z GTFS `stop_times` (odświeżanie i tak je czyta), a zbiór miejski zostawić do panelu na żądanie |
 | Odjazdy linii z przystanku | lista odjazdów | na żądanie: Worker `?resource=odjazdy`, `/api/odjazdy?zespol=&slupek=`, cache CDN; zapytania per linia na słupku łączone po stronie serwera |
 
 Ustalenia z kodu [Pewne]:
 - Warianty tras mają przystanki tylko jako `[nazwa, lat, lon]` (`scripts/trasy.js:83`), bez identyfikatora. Żeby klik w przystanek na trasie otwierał panel, **dopisać `stop_id` do wariantów** (zmienia hasze ok. 250 linii, jednorazowy zapis całego KV; sprawdzić limit zapisów) albo dopasować po współrzędnych. Plan: `stop_id`.
 - Metra nie ma ani w GTFS, ani w tych zbiorach; stacje zostają w panelu metra.
 
+### Specyfikacja zbiorów (z katalogu dane.um.warszawa.pl, wklejona przez właściciela 2026-12-15) [Pewne]
+
+Wszystkie trzy: JSON, aktualizacja codziennie, licencja CC BY, dostawca ZTM. Wywołania `POST https://dane.um.warszawa.pl/api/action/<nazwa>` z nagłówkiem `Authorization: <token>` (surowy token, jak w `lib/warsaw.js`) i `Content-Type: application/json`.
+
+| Zbiór | Endpoint | Parametry | Odpowiedź |
+|---|---|---|---|
+| Lokalizacja przystanków komunikacji miejskiej | `get_ztm_przystanki_komunikacji_miejskiej` | brak (zbiorczy); strona katalogu wspomina też parametr `apikey` (GUID), a przykład używa `Authorization`, więc dokumentacja jest niespójna | lista rekordów `values`, każdy to pary `key`/`value`: `zespol` („1001”), `slupek` („01”), `nazwa_zespolu`, `id_ulicy`, `szer_geo`, `dlug_geo` (teksty), `kierunek`, `obowiazuje_od` („2025-04-01 00:00:00.0”) |
+| Linie dostępne na przystanku | `get_ztm_lista_linii_na_przystanku` | `busstopId` (zespół), `busstopNr` (słupek) | lista `{values:[{key:"linia", value:"23"}]}`, jedna linia na element |
+| Odjazdy linii z przystanku | `get_ztm_odjazdy_linii_z_przystanku` | `busstopId`, `busstopNr`, `line` | lista rekordów (tablice par `key`/`value`): `czas` („06:46:00”), `brygada`, `kierunek`, `trasa`, `symbol_1`, `symbol_2` |
+
+Skutki dla planu:
+- **Linie i odjazdy są tylko per słupek (i per linia dla odjazdów).** Pełny zrzut linii to ok. 8 tys. zapytań, więc statyczną listę linii budujemy z GTFS, a zbiór miejski służy do panelu na żądanie. Lista odjazdów jednego słupka to 1 zapytanie o linie + N zapytań o odjazdy (**N+1 potwierdzone**), więc cache CDN i łączenie po stronie serwera są obowiązkowe.
+- Odjazdy nie mają parametru daty ani dnia: nie wiadomo, czy zwracają dziś, czy cały rozkład [Zgaduję: dziś]; sprawdzić na próbce. `czas` może przekraczać 24:00 (kursy nocne) [Zgaduję].
+- Pola liczbowe są tekstami; `zespol`+`slupek` to klucz do `stop_id` w GTFS [Zgaduję: format „zespół_słupek”].
+- Zbiór przystanków ma `kierunek` i `id_ulicy`, więc słupki można podpisać kierunkiem w panelu.
+
 Założenia do zweryfikowania na próbce [Zgaduję]:
-- nazwy pól i format odpowiedzi trzech zbiorów (stary interfejs `dbtimetable_get`, nowy `get_…`);
 - klucz przystanku „zespół_słupek” zgodny z `stop_id` w GTFS;
 - liczby: ok. 4,5 tys. zespołów i 8 tys. słupków; rozmiar pliku po gzip rzędu kilkuset KB;
-- odjazdy wymagają osobnego zapytania na każdą linię słupka (N+1);
 - limity zapytań i token (to samo API zwraca już błędy 522, `STAN_PRAC_I_OTWARTE_WATKI.md`, wątek 1).
 
 Ryzyka:
