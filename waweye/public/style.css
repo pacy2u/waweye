@@ -303,3 +303,5 @@ a.brand:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .st-dep-to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-dep-in { color: var(--muted); }
 .st-dep-note { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.st-live { flex: none; padding: 2px 8px; border: 1px solid var(--orange); border-radius: 999px; background: transparent; color: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.st-live:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
