@@ -161,8 +161,15 @@ export async function handle(request, env, fetchImpl) {
     if (!env.WARSAW_API_KEY) return json({ error: 'worker is missing WARSAW_API_KEY' }, 500);
     const colo = (request.cf && request.cf.colo) || '';
     try {
+      const t0 = Date.now();
       const res = await callWarsaw(env, fetchImpl, api.url, { busstopId: zespol, busstopNr: slupek, ...(api.line ? { line: linia } : {}) });
-      return new Response(await res.text(), { status: res.status, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
+      const text = await res.text();
+      if (res.ok) return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
+      // The city's errors (a 522 from its own Cloudflare is an HTML page) say little by status alone: add how long it took, who
+      // answered and the start of the page, so a failing pole can be diagnosed from the app's error message.
+      const snippet = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+      const who = [res.headers.get('server'), res.headers.get('cf-ray') && 'ray ' + res.headers.get('cf-ray')].filter(Boolean).join(', ');
+      return json({ error: `miasto po ${Date.now() - t0} ms${who ? ' (' + who + ')' : ''}${snippet ? ': ' + snippet : ''}` }, res.status);
     } catch (e) {
       return json({ error: 'upstream: ' + e.message }, 502);
     }

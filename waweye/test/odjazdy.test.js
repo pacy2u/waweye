@@ -108,6 +108,16 @@ test('worker: slupek resources post the pole as JSON and validate the parameters
   assert.deepEqual(calls, ['TOK', 'Bearer TOK']);
 });
 
+test('worker: a failing city answer is explained (time, server, start of the page) and keeps its status', async () => {
+  const { handle } = await import('../worker/index.js');
+  const page = '<html><head><title>x</title></head><body><h1>Connection timed out</h1><p>Error code 522</p></body></html>';
+  const res = await handle(new Request('https://w.dev/?resource=slupek-linie&zespol=5070&slupek=03', { headers: { 'x-proxy-secret': 's' } }), { PROXY_SECRET: 's', WARSAW_API_KEY: 'TOK' },
+    async () => new Response(page, { status: 522, headers: { server: 'cloudflare', 'cf-ray': 'abc123-WAW' } }));
+  assert.equal(res.status, 522);
+  const { error } = await res.json();
+  assert.match(error, /^miasto po \d+ ms \(cloudflare, ray abc123-WAW\): x Connection timed out Error code 522$/);
+});
+
 test('warsawSeconds and nextDepartures', () => {
   assert.equal(warsawSeconds(new Date('2026-12-15T11:30:15Z')), 12 * 3600 + 30 * 60 + 15); // CET: UTC+1
   assert.equal(warsawSeconds(new Date('2026-07-15T22:30:00Z')), 30 * 60); // CEST: UTC+2, past midnight
