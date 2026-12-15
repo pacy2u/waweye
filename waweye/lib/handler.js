@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const { fetchVehicles, fetchParkings, fetchToilets, fetchIncidents, fetchFleet, fetchSport, fetchEvents, normalizeFleet, normalizeParkings, normalizeToilets, normalizeIncidents, normalizeSport, normalizeEvents } = require('./warsaw');
 const { mockVehicles, mockParkings, mockToilets, mockIncidents, mockFleet, mockSport, mockEvents, MOCK_GEOCODES } = require('./mock');
 const { createGeocoder, workerStore } = require('./geocoding');
@@ -244,9 +245,15 @@ async function gtfsProbeHandler(req, res, { env = process.env, fetchImpl = fetch
 // no connection (2026-10-05). The cron in vercel.json calls /api/odswiez-trasy once a day.
 const GTFS_URL = 'https://gtfs.ztm.waw.pl/last';
 const ROUTE_LINE_RE = /^[A-Za-z0-9-]{1,10}$/;
-const REFRESH_EVERY_MS = 12 * 3600e3; // without CRON_SECRET anyone may call the refresh; it does nothing more often
+const REFRESH_EVERY_MS = 12 * 3600e3; // the refresh needs CRON_SECRET; and it does nothing more often than this
 const ATTEMPT_EVERY_MS = 15 * 60e3; // and one instance does not start another download sooner than this
 let lastAttempt = 0;
+// Constant-time string comparison (a missing or differently sized value is simply not equal).
+const safeEqual = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const x = crypto.createHash('sha256').update(a).digest(), y = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(x, y);
+};
 const resetRouteState = () => { lastAttempt = 0; routeMetaCache = { at: 0, value: undefined }; }; // tests
 let routeMetaCache = { at: 0, value: undefined };
 
@@ -274,14 +281,17 @@ async function routeHandler(req, res, { env = process.env, fetchImpl = fetch } =
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (!env.UPSTREAM_URL) return send(404, { error: 'brak magazynu tras (produkcja bez Workera)' }, 'no-store');
   try {
+    // The meta record (cached in the process for 10 min) says which lines and days exist: anything else is a 404 without
+    // a Worker/KV call, so a flood of made-up ?linia= / ?dzien= values costs one cached meta read, not one KV read each.
+    const m = await routeMeta(env, fetchImpl);
     if (url.searchParams.get('meta') === '1') {
-      const m = await routeMeta(env, fetchImpl, true);
       if (!m) return send(404, { error: 'magazyn tras jest pusty' }, 'no-store');
       return send(200, { source: m.source, valid: m.valid, refreshed: m.refreshed, lines: Object.keys(m.lines || {}).length, days: Object.keys(m.dayHashes || {}) }, 'public, s-maxage=60');
     }
     const day = url.searchParams.get('dzien');
     if (day !== null) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return send(400, { error: 'podaj dzień, np. ?dzien=2026-10-09' }, 'no-store');
+      if (!m || !Object.hasOwn(m.dayHashes || {}, day)) return send(404, { error: 'brak rozkładu na ten dzień' }, 'public, s-maxage=300');
       const r = await workerFetch(env, fetchImpl, 'resource=trasy&dzien=' + day);
       if (r.status === 404) return send(404, { error: 'brak rozkładu na ten dzień' }, 'public, s-maxage=300');
       if (!r.ok) throw new Error(`magazyn tras: HTTP ${r.status}`);
@@ -289,11 +299,12 @@ async function routeHandler(req, res, { env = process.env, fetchImpl = fetch } =
     }
     const line = url.searchParams.get('linia') || '';
     if (!ROUTE_LINE_RE.test(line)) return send(400, { error: 'podaj linię, np. ?linia=175' }, 'no-store');
-    const [r, m] = await Promise.all([workerFetch(env, fetchImpl, 'resource=trasy&linia=' + encodeURIComponent(line)), routeMeta(env, fetchImpl)]);
+    if (!m || !Object.hasOwn(m.lines || {}, line)) return send(404, { error: 'brak trasy tej linii' }, 'public, s-maxage=300');
+    const r = await workerFetch(env, fetchImpl, 'resource=trasy&linia=' + encodeURIComponent(line));
     if (r.status === 404) return send(404, { error: 'brak trasy tej linii' }, 'public, s-maxage=300');
     if (!r.ok) throw new Error(`magazyn tras: HTTP ${r.status}`);
     const body = await r.json();
-    return send(200, { ...body, valid: m && m.valid, refreshed: m && m.refreshed }, 'public, s-maxage=3600, stale-while-revalidate=86400');
+    return send(200, { ...body, valid: m.valid, refreshed: m.refreshed }, 'public, s-maxage=3600, stale-while-revalidate=86400');
   } catch (e) {
     return send(502, { error: e.message }, 'no-store');
   }
@@ -308,9 +319,11 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   if (!env.UPSTREAM_URL) return send(500, { error: 'brak UPSTREAM_URL: trasy są przechowywane przez Workera' });
   const h = req.headers || {};
-  const secretOk = !!env.UPSTREAM_SECRET && h['x-proxy-secret'] === env.UPSTREAM_SECRET;
-  const cronOk = !!env.CRON_SECRET && h.authorization === `Bearer ${env.CRON_SECRET}`;
-  if (env.CRON_SECRET && !cronOk && !secretOk) return send(401, { error: 'unauthorized' });
+  // Fails closed: without CRON_SECRET the route answers 503 and does nothing (the audit's open-endpoint finding).
+  if (!env.CRON_SECRET) return send(503, { error: 'brak CRON_SECRET: odświeżanie tras jest wyłączone' });
+  const secretOk = !!env.UPSTREAM_SECRET && safeEqual(h['x-proxy-secret'], env.UPSTREAM_SECRET);
+  const cronOk = safeEqual(h.authorization, `Bearer ${env.CRON_SECRET}`);
+  if (!cronOk && !secretOk) return send(401, { error: 'unauthorized' });
   const force = secretOk && url.searchParams.get('wymus') === '1';
   const t0 = now();
   try {
@@ -330,7 +343,7 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
       if (!r.ok) throw new Error(`GTFS niedostępny bezpośrednio (${e.message}) ani przez Workera (HTTP ${r.status})`, { cause: e });
       buf = Buffer.from(await r.arrayBuffer());
     }
-    const { lines, valid, problems, days = {} } = await (build || trasy.fromZip)(buf);
+    const { lines, valid, problems, days = {}, skipped = [] } = await (build || trasy.fromZip)(buf);
     if (problems.length) return send(502, { error: 'dane nie przeszły kontroli, magazyn bez zmian', problems: problems.slice(0, 20), via });
     const hashes = {}, changed = [];
     for (const L of lines) { hashes[L.line] = trasy.lineHash(L); if (!old || !old.hashes || old.hashes[L.line] !== hashes[L.line]) changed.push(L); }
@@ -362,7 +375,7 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
     // The meta key goes last: until it is written, readers keep seeing the previous refresh as complete.
     await post({ meta: JSON.stringify({ source: 'GTFS ZTM Warszawa (gtfs.ztm.waw.pl)', valid, refreshed, lines: Object.fromEntries(lines.map((L) => [L.line, L.type])), hashes, dayHashes }) });
     routeMetaCache = { at: 0, value: undefined };
-    return send(200, { refreshed, valid, lines: lines.length, changed: changed.length, deleted: removed.length, days: Object.keys(days).length, changedDays: daysNote ? 0 : changedDays.length, ...(daysNote && { daysNote }), via, ms: now() - t0 });
+    return send(200, { refreshed, valid, lines: lines.length, changed: changed.length, deleted: removed.length, days: Object.keys(days).length, changedDays: daysNote ? 0 : changedDays.length, ...(daysNote && { daysNote }), ...(skipped.length && { skipped }), via, ms: now() - t0 });
   } catch (e) {
     return send(502, { error: e.message });
   }

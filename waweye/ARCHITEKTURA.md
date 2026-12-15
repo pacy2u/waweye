@@ -139,7 +139,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    A["api/vehicles.js<br/>api/parking.js<br/>api/incidents.js<br/>api/fleet.js<br/>api/sport.js<br/>api/wydarzenia.js<br/>api/sprawdz-gtfs.js"]
+    A["api/vehicles.js<br/>api/parking.js<br/>api/incidents.js<br/>api/fleet.js<br/>api/sport.js<br/>api/wydarzenia.js"]
     D["dev-server.js<br/>(lokalnie)"]
     H["lib/handler.js<br/>• tylko GET/HEAD<br/>• MOCK=1 → lib/mock.js<br/>• Cache-Control<br/>• błędy → 502"]
     W["lib/warsaw.js<br/>• requestList: Worker albo bezpośrednio<br/>• timeout 25 s, 1 ponowienie<br/>• normalizacja, strefa Europe/Warsaw<br/>• filtr: wiek ≤ 5 min, bbox Warszawy"]
@@ -163,7 +163,7 @@ Każda funkcja w `api/` to trzy linie, które wołają handler z `lib/handler.js
 | `GET /api/fleet` | `?resource=fleet` | 1 h / 24 h | raz na sesję, po pierwszym kliknięciu pojazdu |
 | `GET /api/sport` | `?resource=sport` + `?resource=geokody` | 30 min / 1 h; 15 s, gdy `pending > 0` | co 30 min (po 20 s, gdy trwa geokodowanie) |
 | `GET /api/wydarzenia` | `?resource=wydarzenia` + `?resource=geokody` | j.w. | j.w. |
-| `GET /api/sprawdz-gtfs` | `?resource=gtfs&probe=1` | bez cache | diagnostyka, ręcznie |
+| `GET /api/sprawdz-gtfs` (tylko `dev-server.js`) | `?resource=gtfs&probe=1` | bez cache | diagnostyka lokalna; na produkcji usunięte po audycie |
 
 Odświeżanie zatrzymuje się w ukrytej karcie przeglądarki i wraca od razu po jej pokazaniu.
 
@@ -335,7 +335,7 @@ flowchart TB
     end
 
     subgraph VC["Vercel · zespół ampm10 · plan Hobby"]
-        DOM["Domeny<br/>waweye.vercel.app<br/>pasibus.vercel.app (do Fazy 9 migracji)"]
+        DOM["Domeny<br/>waweye.vercel.app<br/>pasibus.vercel.app (przekierowanie 308)"]
         EDGE["Edge Network / CDN<br/>outputDirectory: public · cleanUrls"]
         FRA["Functions · fra1 (Frankfurt)<br/>maxDuration 60 s<br/>env: UPSTREAM_URL, UPSTREAM_SECRET"]
         DOM --> EDGE --> FRA
@@ -345,7 +345,6 @@ flowchart TB
         WK["Worker waweye-proxy<br/>workers.dev, preview_urls = false<br/>secrets: WARSAW_API_KEY, PROXY_SECRET"]
         KVS[("KV waweye-geokody<br/>100 000 odczytów, 1000 zapisów / dzień")]
         WK --- KVS
-        OLD["Worker pasibus-proxy<br/>(bezczynny, do usunięcia w Fazie 9)"]
     end
 
     subgraph GHB["GitHub · repo prywatne · GitHub Free"]
@@ -441,7 +440,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    CR["cron co 2 h<br/>(GitHub bywa opóźniony)"] --> CP["scripts/check-production.js<br/>waweye.vercel.app + pasibus.vercel.app"]
+    CR["cron co 2 h<br/>(GitHub bywa opóźniony)"] --> CP["scripts/check-production.js<br/>waweye.vercel.app + przekierowanie z pasibus.vercel.app"]
     CP --> C1["/api/vehicles: są autobusy i tramwaje?"]
     CP --> C2["/api/parking, /api/incidents: odpowiadają?"]
     CP --> C3["/api/fleet: ≥ 90% pojazdów na żywo w zbiorze taboru?"]
