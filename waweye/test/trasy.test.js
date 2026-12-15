@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { splitCsv, pickVariants, buildLines, checkLines, validity, main } = require('../scripts/trasy');
+const { dropUnusableNames, splitCsv, pickVariants, buildLines, checkLines, validity, main } = require('../scripts/trasy');
 const { project, chooseVariants, mainPerDirection, expired } = require('../public/trasa');
 
 test('splitCsv reads GTFS quoting', () => {
@@ -50,6 +50,14 @@ test('checkLines wants enough lines, the known ones and usable variants', () => 
   const bad = [{ line: '1/2', type: 'bus', variants: [{ headsign: 'X', shape: [[52.2, 21]], stops: [['A', 50.0, 19.9]] }] }];
   const q = checkLines(bad).join('; ');
   assert.match(q, /nazwę pliku/); assert.match(q, /brak przebiegu/); assert.match(q, /mniej niż 2 przystanki/); assert.match(q, /poza okolicą Warszawy/);
+});
+test('dropUnusableNames leaves out lines with names that cannot be keys, from lines and days, and reports them', () => {
+  const ok = { line: '175', type: 'bus', variants: [] }, odd = { line: 'ŚW', type: 'bus', variants: [] };
+  const days = { '2026-12-15': { 175: [[1]], ŚW: [[2]] } };
+  const r = dropUnusableNames([ok, odd], days);
+  assert.deepEqual(r.lines, [ok]); assert.deepEqual(r.days, { '2026-12-15': { 175: [[1]] } }); assert.deepEqual(r.skipped, ['ŚW']);
+  const same = dropUnusableNames([ok], days);
+  assert.equal(same.lines.length, 1); assert.equal(same.days, days); assert.deepEqual(same.skipped, []);
 });
 test('validity spans the calendar', () => {
   assert.deepEqual(validity([{ start_date: '20261006', end_date: '20261006' }, { start_date: '20261005', end_date: '20261014' }]), { from: '2026-10-05', to: '2026-10-14' });
@@ -194,6 +202,7 @@ test('refresh: checks the data and writes nothing when it fails; then writes onl
   r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now, build });
   assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.lines, 2); assert.equal(r.body.changed, 2); assert.equal(r.body.via, 'bezpośrednio');
   assert.equal(w.writes.at(-1), 'trasy:v1:meta', 'meta written last');
+  assert.equal(r.body.skipped, undefined, 'nothing skipped in the normal case');
   // The app reads a line with the timetable's validity; CDN may keep it for an hour.
   const line = await call(routeHandler, '/api/trasa?linia=175', { env: ENV, fetchImpl: w.fetchImpl });
   assert.equal(line.status, 200); assert.equal(line.body.line, '175'); assert.deepEqual(line.body.valid, { from: '2026-10-05', to: '2026-10-14' });
@@ -331,4 +340,13 @@ test('/api/trasa: made-up lines and days are 404 without a Worker call; meta and
   const empty = await fakeWorker(); resetRouteState();
   assert.equal((await call(routeHandler, '/api/trasa?linia=175', { env: ENV, fetchImpl: empty.fetchImpl })).status, 404);
   assert.equal((await call(routeHandler, '/api/trasa?meta=1', { env: ENV, fetchImpl: empty.fetchImpl })).status, 404);
+});
+
+test('refresh reports the lines it left out because of their names, and still writes the rest', async () => {
+  const { routesRefreshHandler, resetRouteState } = require('../lib/handler');
+  const w = await fakeWorker();
+  const built = await fromZip(MINI);
+  resetRouteState();
+  const r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now: () => Date.parse('2026-12-15T02:00:00Z'), build: async () => ({ ...built, problems: [], skipped: ['ŚW'] }) });
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepEqual(r.body.skipped, ['ŚW']); assert.equal(r.body.lines, 2);
 });

@@ -192,14 +192,26 @@ function lineHash(L) {
 }
 
 // The whole pipeline from a GTFS ZIP in memory: { lines, valid, problems } (problems empty = usable).
+// Lines whose name cannot be a store key / file name (e.g. „ŚW”, 2026-12) are left out of the refresh, with the names
+// reported, instead of failing the whole refresh: one odd line must not stop every other route from updating.
+function dropUnusableNames(lines, days) {
+  const skipped = lines.filter((L) => !safeName(L.line)).map((L) => L.line);
+  if (!skipped.length) return { lines, days, skipped };
+  const keep = (name) => !skipped.includes(name);
+  return {
+    lines: lines.filter((L) => keep(L.line)),
+    days: Object.fromEntries(Object.entries(days).map(([d, perLine]) => [d, Object.fromEntries(Object.entries(perLine).filter(([name]) => keep(name)))])),
+    skipped,
+  };
+}
+
 async function fromZip(buf) {
   const data = await load(require('../lib/zip').readZip(buf));
   const valid = validity(data.calendar);
-  const lines = buildLines(data);
-  const days = departures(data);
+  const { lines, days, skipped } = dropUnusableNames(buildLines(data), departures(data));
   const problems = [...checkLines(lines), ...checkDays(days)];
   if (!valid) problems.push('brak dat w calendar.txt');
-  return { lines, valid, problems, trips: data.trips.length, days };
+  return { lines, valid, problems, trips: data.trips.length, days, skipped };
 }
 
 // ---- File part ----
@@ -318,4 +330,4 @@ if (require.main === module) {
   main(dir, (s) => console.log(s)).then(() => process.exit(0), (e) => { console.log(`**Błąd tras:** ${e.message}\n`); process.exit(1); });
 }
 
-module.exports = { splitCsv, pickVariants, buildLines, checkLines, validity, readCsv, load, main, fromZip, lineBody, lineHash, TYPES, serviceDates, departures, checkDays, dayHash, dayTotal };
+module.exports = { dropUnusableNames, splitCsv, pickVariants, buildLines, checkLines, validity, readCsv, load, main, fromZip, lineBody, lineHash, TYPES, serviceDates, departures, checkDays, dayHash, dayTotal };
