@@ -828,17 +828,64 @@
       } else mk.setStyle(stopStyle(g));
     }
   }
+  // Departures of one pole (timetable, not live): fetched when the pole's button is pressed and kept for 10 minutes.
+  const DEP_LIMIT = 6, DEP_KEEP = 10 * 60e3;
+  stops.dep = new Map();
+  async function loadDepartures(zespol, pole) {
+    const key = zespol + '/' + pole, hit = stops.dep.get(key);
+    if (hit && hit.data && Date.now() - hit.at < DEP_KEEP) return hit;
+    if (hit && hit.pending) return hit.pending;
+    const entry = { at: Date.now(), data: null, error: null };
+    entry.pending = fetch(`/api/odjazdy?zespol=${encodeURIComponent(zespol)}&slupek=${encodeURIComponent(pole)}`)
+      .then(async (res) => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error || 'HTTP ' + res.status); entry.data = j; })
+      .catch((e) => { entry.error = e.message; })
+      .then(() => { delete entry.pending; if (entry.error) stops.dep.delete(key); else stops.dep.set(key, entry); return entry; });
+    stops.dep.set(key, entry);
+    return entry.pending;
+  }
+  function renderDepartures(box, entry) {
+    box.textContent = '';
+    if (entry.error) { box.textContent = 'Nie udało się pobrać odjazdów (' + entry.error + ').'; return; }
+    const { shown, left, total } = wawPrzystanki.nextDepartures(entry.data.departures, wawPrzystanki.warsawSeconds(new Date()), DEP_LIMIT);
+    if (!total) { box.textContent = 'Brak odjazdów w rozkładzie.'; return; }
+    if (!shown.length) { box.textContent = 'Dziś nie ma już odjazdów wg rozkładu.'; return; }
+    const ul = document.createElement('ul'); ul.className = 'st-dep-list';
+    for (const d of shown) {
+      const li = document.createElement('li'), t = document.createElement('span'), b = document.createElement('span'), to = document.createElement('span');
+      t.className = 'st-dep-time'; t.textContent = d.time; b.className = 'st-line ' + (stops.idx.types[d.line] || 'bus'); b.textContent = d.line;
+      to.className = 'st-dep-to'; to.textContent = d.direction; if (d.minutes < 60) { const m = document.createElement('span'); m.className = 'st-dep-in'; m.textContent = ` za ${d.minutes} min`; to.append(m); }
+      li.append(t, b, to); ul.append(li);
+    }
+    box.append(ul);
+    const note = document.createElement('div'); note.className = 'st-dep-note';
+    note.textContent = `Wg rozkładu, nie na żywo${left > shown.length ? ` · jeszcze ${left - shown.length} dziś` : ''}${entry.data.failed ? ' · część linii niedostępna' : ''}.`;
+    box.append(note);
+  }
+  async function toggleDepartures(g, pole, btn, box) {
+    const open = box.hidden;
+    box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    box.textContent = 'Ładuję odjazdy…';
+    const entry = await loadDepartures(g.id, pole);
+    if (!box.isConnected || box.hidden) return;
+    renderDepartures(box, entry);
+  }
   function renderStopPanel() {
     const g = stops.idx.byId.get(stops.selected), list = wawPrzystanki.poles(stops.idx, g);
     $('st-name').textContent = g.name;
     $('st-sub').textContent = `Zespół ${g.id} · ${list.length} ${plural(list.length, 'słupek', 'słupki', 'słupków')}`;
     const box = $('st-poles'); box.textContent = '';
     for (const p of list) {
-      const row = document.createElement('div'), n = document.createElement('span'), ls = document.createElement('div');
-      row.className = 'st-pole' + (p.n === stops.hole ? ' here' : ''); n.className = 'st-pole-n'; n.textContent = p.n; ls.className = 'st-lines';
+      const row = document.createElement('div'), n = document.createElement('span'), body = document.createElement('div'), ls = document.createElement('div');
+      row.className = 'st-pole' + (p.n === stops.hole ? ' here' : ''); n.className = 'st-pole-n'; n.textContent = p.n; body.className = 'st-body'; ls.className = 'st-lines';
       for (const { l, type } of p.lines) { const b = document.createElement('span'); b.className = 'st-line ' + type; b.textContent = l; ls.append(b); }
       if (!p.lines.length) { const none = document.createElement('span'); none.className = 'st-none'; none.textContent = 'brak linii w rozkładzie'; ls.append(none); }
-      row.append(n, ls); box.append(row);
+      const btn = document.createElement('button'), deps = document.createElement('div');
+      btn.type = 'button'; btn.className = 'st-dep-btn'; btn.textContent = 'Odjazdy'; btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-label', `Odjazdy ze słupka ${p.n}`);
+      deps.className = 'st-deps'; deps.hidden = true; deps.setAttribute('aria-live', 'polite');
+      btn.onclick = () => toggleDepartures(g, p.n, btn, deps);
+      body.append(ls, btn, deps); row.append(n, body); box.append(row);
+      if (p.n === stops.hole) toggleDepartures(g, p.n, btn, deps); // opened from a route stop: that pole's departures right away
     }
     $('stpanel').hidden = false;
   }
@@ -1434,7 +1481,7 @@
   };
   map.on('zoomend', () => { lapse.dirty = true; }); // marker size follows the zoom
 
-  window.__waweye = { lapse, setLapse, setLapseSlider, sliderToSpeed, state, zones, me, map, poll, select, deselect, selectPark, deselectPark, selectWc, deselectWc, selectInc, deselectInc, selectSport, deselectSport, selectEvent, deselectEvent, openZone, closeZone, metro, openStation, closeStation, route, stops, openStop, closeStop, openStopByGid };
+  window.__waweye = { lapse, setLapse, setLapseSlider, sliderToSpeed, state, zones, me, map, poll, select, deselect, selectPark, deselectPark, selectWc, deselectWc, selectInc, deselectInc, selectSport, deselectSport, selectEvent, deselectEvent, openZone, closeZone, metro, openStation, closeStation, route, stops, openStop, closeStop, openStopByGid, loadDepartures };
   poll(); setInterval(poll, POLL_MS);
   // Polling and location tracking pause while the tab is hidden (saves requests, transfer and battery) and catch up when it is shown again.
   document.addEventListener('visibilitychange', () => {

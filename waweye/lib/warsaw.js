@@ -234,6 +234,58 @@ async function fetchToilets({ apiKey, fetchImpl = fetch, upstream }) {
 }
 
 
+// ---- Departures from a stop pole (datasets "Linie dostępne na przystanku" + "Odjazdy linii z przystanku") ----
+// The city has no list of departures per pole: first the lines of the pole, then one request per line. Records come as
+// {values: [{key, value}, ...]} (lines) or bare arrays of {key, value} (departures); the order is random and the answer holds
+// the whole day (a timetable, not live data). "czas" is "HH:MM:SS" and may pass 24:00 for night trips.
+const STOP_LINES_ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_ztm_lista_linii_na_przystanku';
+const STOP_DEPARTURES_ENDPOINT = 'https://dane.um.warszawa.pl/api/action/get_ztm_odjazdy_linii_z_przystanku';
+const MAX_STOP_LINES = 40; // one request each; more lines on one pole than this means bad data
+const extractRows = (b) => (Array.isArray(b) ? b : Array.isArray(b && b.result) ? b.result : null);
+const pairsOf = (r) => {
+  const list = Array.isArray(r) ? r : r && Array.isArray(r.values) ? r.values : [];
+  const o = {};
+  for (const p of list) if (p && typeof p.key === 'string') o[p.key] = p.value;
+  return o;
+};
+const LINE_RE = /^[A-Za-z0-9-]{1,10}$/;
+function normalizeStopLines(raw) {
+  const out = [];
+  for (const r of raw) { const l = clean(pairsOf(r).linia); if (LINE_RE.test(l) && !out.includes(l)) out.push(l); }
+  return out;
+}
+// Departures of one line: [{line, time: "06:46", sec, brigade, direction, route}], by time. Rows without a valid time are dropped.
+function normalizeStopDepartures(line, raw) {
+  const out = [], seen = new Set();
+  for (const r of raw) {
+    const o = pairsOf(r), m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(clean(o.czas));
+    if (!m || +m[2] > 59 || +(m[3] || 0) > 59 || +m[1] > 47) continue;
+    const sec = +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0), brigade = clean(o.brygada), direction = clean(o.kierunek);
+    const key = `${sec}|${brigade}|${direction}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ line, time: `${String(+m[1] % 24).padStart(2, '0')}:${m[2]}`, sec, brigade, direction, route: clean(o.trasa) });
+  }
+  return out.sort((a, b) => a.sec - b.sec);
+}
+// All departures from the pole, by time, plus the lines and how many lines could not be read (a partial answer is still shown;
+// no line readable at all is an error).
+async function fetchStopDepartures({ zespol, slupek, apiKey, fetchImpl = fetch, upstream }) {
+  if (!apiKey && !upstream) throw new Error('Missing WARSAW_API_KEY');
+  const where = `zespol=${encodeURIComponent(zespol)}&slupek=${encodeURIComponent(slupek)}`, body = { busstopId: zespol, busstopNr: slupek };
+  const lines = normalizeStopLines(await requestList({ endpoint: STOP_LINES_ENDPOINT, jsonBody: body, relayQuery: `resource=slupek-linie&${where}`,
+    extract: extractRows, apiKey, fetchImpl, upstream }));
+  if (lines.length > MAX_STOP_LINES) throw new Error(`Too many lines on the pole (${lines.length})`);
+  const results = await Promise.allSettled(lines.map((line) => requestList({ endpoint: STOP_DEPARTURES_ENDPOINT, jsonBody: { ...body, line },
+    relayQuery: `resource=slupek-odjazdy&${where}&linia=${encodeURIComponent(line)}`, extract: extractRows, apiKey, fetchImpl, upstream })));
+  const failed = results.filter((r) => r.status === 'rejected');
+  if (failed.length && failed.length === results.length) throw failed[0].reason;
+  const departures = results.flatMap((r, i) => (r.status === 'fulfilled' ? normalizeStopDepartures(lines[i], r.value) : []))
+    .sort((a, b) => a.sec - b.sec || a.line.localeCompare(b.line, 'pl', { numeric: true }));
+  return { lines, departures, failed: failed.length };
+}
+
+
 // ---- Road incidents (dataset "Utrudnienia w ruchu drogowym") ----
 // Reply is a bare list (per the docs); tolerate it being wrapped in an object too.
 const extractIncidents = (b) => {
@@ -468,4 +520,4 @@ async function fetchVehicles({ apiKey, types = [1, 2], fetchImpl = fetch, upstre
   return { vehicles, errors, received };
 }
 
-module.exports = { fetchVehicles, fetchParkings, fetchToilets, normalizeToilets, fetchIncidents, fetchFleet, fetchSport, fetchEvents, normalize, normalizeFleet, normalizeParkings, normalizeIncidents, normalizeSport, normalizeEvents, organizer, plainText, streetQuery, warsawDate, TYPES };
+module.exports = { fetchStopDepartures, normalizeStopLines, normalizeStopDepartures, fetchVehicles, fetchParkings, fetchToilets, normalizeToilets, fetchIncidents, fetchFleet, fetchSport, fetchEvents, normalize, normalizeFleet, normalizeParkings, normalizeIncidents, normalizeSport, normalizeEvents, organizer, plainText, streetQuery, warsawDate, TYPES };

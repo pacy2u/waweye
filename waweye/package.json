@@ -6,9 +6,9 @@
   "scripts": {
     "start": "node dev-server.js",
     "mock": "MOCK=1 node dev-server.js",
-    "test": "node --test test/unit.test.js test/operacje.test.js test/strefy.test.js test/metro.test.js test/trasy.test.js test/przystanki.test.js test/przystanki-widok.test.js test/prognoza.test.js",
+    "test": "node --test test/unit.test.js test/operacje.test.js test/strefy.test.js test/metro.test.js test/trasy.test.js test/przystanki.test.js test/przystanki-widok.test.js test/odjazdy.test.js test/prognoza.test.js",
     "test:e2e": "node test/e2e.js",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' --test-coverage-lines=94 --test-coverage-branches=84 --test-coverage-functions=93 test/unit.test.js test/operacje.test.js test/strefy.test.js test/metro.test.js test/trasy.test.js test/przystanki.test.js test/przystanki-widok.test.js test/prognoza.test.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude='test/**' --test-coverage-lines=94 --test-coverage-branches=84 --test-coverage-functions=93 test/unit.test.js test/operacje.test.js test/strefy.test.js test/metro.test.js test/trasy.test.js test/przystanki.test.js test/przystanki-widok.test.js test/odjazdy.test.js test/prognoza.test.js",
     "lint": "eslint ."
   },
   "engines": {

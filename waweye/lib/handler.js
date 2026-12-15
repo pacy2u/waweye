@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
-const { fetchVehicles, fetchParkings, fetchToilets, fetchIncidents, fetchFleet, fetchSport, fetchEvents, normalizeFleet, normalizeParkings, normalizeToilets, normalizeIncidents, normalizeSport, normalizeEvents } = require('./warsaw');
-const { mockVehicles, mockParkings, mockToilets, mockIncidents, mockFleet, mockSport, mockEvents, MOCK_GEOCODES } = require('./mock');
+const { fetchStopDepartures, normalizeStopLines, normalizeStopDepartures, fetchVehicles, fetchParkings, fetchToilets, fetchIncidents, fetchFleet, fetchSport, fetchEvents, normalizeFleet, normalizeParkings, normalizeToilets, normalizeIncidents, normalizeSport, normalizeEvents } = require('./warsaw');
+const { mockStopLines, mockStopDepartures, mockVehicles, mockParkings, mockToilets, mockIncidents, mockFleet, mockSport, mockEvents, MOCK_GEOCODES } = require('./mock');
 const { createGeocoder, workerStore } = require('./geocoding');
 // Vercel's waitUntil (what @vercel/functions does, without its dependencies): keeps the function alive for work that
 // goes on after the reply. Outside Vercel (dev server, tests) there is no context and the promise just runs.
@@ -89,6 +89,41 @@ async function toiletsHandler(req, res, { env = process.env, fetchImpl = fetch }
     res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400'); // the dataset changes weekly
     res.statusCode = 200;
     res.end(JSON.stringify({ updated: Date.now(), source, toilets }));
+  } catch (e) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.statusCode = 502;
+    res.end(JSON.stringify({ error: e.message }));
+  }
+}
+
+// GET /api/odjazdy?zespol=5070&slupek=03: the timetable of one stop pole (all lines, the whole day, by time). The city data is
+// refreshed daily, so the CDN may keep it for half an hour; the app picks the departures after "now" itself.
+async function departuresHandler(req, res, { env = process.env, fetchImpl = fetch } = {}) {
+  if (rejectUnlessRead(req, res)) return;
+  const url = new URL(req.url, 'http://x');
+  const zespol = url.searchParams.get('zespol') || '', slupek = url.searchParams.get('slupek') || '';
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (!/^\d{3,5}$/.test(zespol) || !/^\d{1,3}$/.test(slupek)) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.statusCode = 400;
+    return res.end(JSON.stringify({ error: 'podaj zespół i słupek, np. ?zespol=5070&slupek=03' }));
+  }
+  try {
+    let result, source = 'live';
+    if (env.MOCK === '1') {
+      source = 'mock';
+      const lines = normalizeStopLines(mockStopLines());
+      result = { lines, departures: lines.flatMap((l) => normalizeStopDepartures(l, mockStopDepartures(l))).sort((a, b) => a.sec - b.sec), failed: 0 };
+    } else {
+      result = await fetchStopDepartures({
+        zespol, slupek, apiKey: env.WARSAW_API_KEY, fetchImpl,
+        upstream: env.UPSTREAM_URL ? { url: env.UPSTREAM_URL, secret: env.UPSTREAM_SECRET || '' } : undefined,
+      });
+    }
+    // A partial answer (some line failed) is not kept by the CDN, so the next request tries the missing lines again.
+    res.setHeader('Cache-Control', result.failed ? 'no-store' : 's-maxage=1800, stale-while-revalidate=21600');
+    res.statusCode = 200;
+    res.end(JSON.stringify({ updated: Date.now(), source, zespol, slupek, ...result }));
   } catch (e) {
     res.setHeader('Cache-Control', 'no-store');
     res.statusCode = 502;
@@ -381,4 +416,4 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
   }
 }
 
-module.exports = { routeHandler, routesRefreshHandler, resetRouteState, gtfsProbeHandler, fleetHandler, vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, sportHandler, eventsHandler };
+module.exports = { departuresHandler, routeHandler, routesRefreshHandler, resetRouteState, gtfsProbeHandler, fleetHandler, vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, sportHandler, eventsHandler };
