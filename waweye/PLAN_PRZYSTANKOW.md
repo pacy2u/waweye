@@ -52,7 +52,7 @@ Wszystkie trzy: JSON, aktualizacja codziennie, licencja CC BY, dostawca ZTM. Wyw
 Skutki dla planu:
 - **Linie i odjazdy są tylko per słupek (i per linia dla odjazdów).** Pełny zrzut linii to ok. 8 tys. zapytań, więc statyczną listę linii budujemy z GTFS, a zbiór miejski służy do panelu na żądanie. Lista odjazdów jednego słupka to 1 zapytanie o linie + N zapytań o odjazdy (**N+1 potwierdzone**), więc cache CDN i łączenie po stronie serwera są obowiązkowe.
 - Odjazdy nie mają parametru daty ani dnia: nie wiadomo, czy zwracają dziś, czy cały rozkład [Zgaduję: dziś]; sprawdzić na próbce. `czas` może przekraczać 24:00 (kursy nocne) [Zgaduję].
-- Pola liczbowe są tekstami; `zespol`+`slupek` to klucz do `stop_id` w GTFS [Zgaduję: format „zespół_słupek”].
+- Pola liczbowe są tekstami. **`zespol`+`slupek` nie jest `stop_id` z GTFS** (wyjaśnione 2026-12-15, patrz „Wyniki uruchomienia na pełnych danych”).
 - Zbiór przystanków w próbce nie ma `kierunek`, więc słupki podpisujemy kierunkiem z GTFS; `id_ulicy` jest, ale bez słownika ulic niewiele daje.
 
 ### Wyniki fazy 0: próbka z API (właściciel, 2026-12-15) [Pewne]
@@ -64,10 +64,16 @@ Zapytania z komputera właściciela z prawdziwym kluczem działają; wcześniejs
 - **Odjazdy:** `[[{"key","value"},…],…]`, jedna tablica na kurs: `czas` („HH:MM:SS”), `brygada` („015”, „1”, „013”: **niejednolite zera wiodące**), `kierunek`, `trasa`, `symbol_1`, `symbol_2` (w próbce `null`). **Kolejność jest losowa** (08:05, 09:16, 13:41, 05:42, …), więc trzeba sortować. W próbce jest cały dzień od 05:42 do 20:44 i dalej, nie „najbliższe odjazdy”; filtr „od teraz” robimy po naszej stronie. Czy to dziś, czy inny dzień rozkładowy: nie wiadomo (brak parametru daty). Czasów po 24:00 w próbce nie widać (próbka ucięta).
 - **Wniosek o dużym znaczeniu:** `brygada` z odjazdów odpowiada polu `Brigade` z API pojazdów, które aplikacja już czyta (`lib/warsaw.js:46`, panel pojazdu). Dopasowanie linia + brygada daje odjazd → konkretny pojazd, czyli **prawdziwe „pojazd jedzie na ten przystanek” i szacowanie opóźnienia** (faza 5 staje się tańsza i dokładniejsza, niż zakładał plan). Do sprawdzenia: zera wiodące i format brygady po obu stronach.
 
-Nadal otwarte (do skryptu `scripts/przystanki.js` i pierwszego uruchomienia): liczba rekordów i rozmiar pełnej odpowiedzi przystanków, zgodność `zespol`+`slupek` z `stop_id` w GTFS (raport niedopasowanych), obecność czasów po 24:00, limity zapytań.
+### Wyniki uruchomienia na pełnych danych (właściciel, 2026-12-15) [Pewne]
+
+- Zbiór przystanków: **7004 rekordy, 2932 zespoły, 6980 słupków**; 24 rekordy odrzucone (brak numeru zespołu, słupka albo nazwy); plik `przystanki.json` ma 593 KB przed kompresją. Wcześniejsze szacunki (4,5 tys. zespołów, 8 tys. słupków) były za wysokie.
+- Linie przypisano do 6670 z 6980 słupków (96%) z 317 plików tras.
+- **`stop_id` w GTFS to zwykły numer porządkowy** (`1`, `2`, `3`…), `stop_code` to numer słupka w zespole (`01`), a numeru zespołu w GTFS nie ma. Pierwotne założenie „zespół_słupek” było błędne. Klucz łączący GTFS ze zbiorem miejskim to **nazwa + numer słupka (`stop_code`) + położenie (do 40 m)**.
+- Skutek w kodzie: `scripts/przystanki.js` przyjmuje opcjonalny drugi argument, `stops.txt` z GTFS. Każdy wiersz `stops.txt` jest raz dopasowany do słupka (przy kilku bliskich słupkach o tej samej nazwie wygrywa ten, którego numer równa się `stop_code`), a słupek dostaje listę swoich identyfikatorów GTFS (`g`). Dzięki temu przystanek trasy (4. element: `stop_id`) przechodzi do słupka dokładnie, bez zgadywania po położeniu. Bez `stops.txt` zostaje dopasowanie po nazwie i położeniu.
+
+Nadal otwarte: ile przystanków z `stops.txt` da się dopasować do słupków (raport po uruchomieniu z `stops.txt`), co to za 24 odrzucone rekordy i 75 przystanków tras bez dopasowania, godziny po 24:00 w odjazdach i limity zapytań.
 
 Założenia do zweryfikowania na próbce [Zgaduję]:
-- klucz przystanku „zespół_słupek” zgodny z `stop_id` w GTFS;
 - liczby: ok. 4,5 tys. zespołów i 8 tys. słupków; rozmiar pliku po gzip rzędu kilkuset KB;
 - limity zapytań i token (to samo API zwraca już błędy 522, `STAN_PRAC_I_OTWARTE_WATKI.md`, wątek 1).
 
@@ -82,7 +88,7 @@ Ryzyka:
 | # | Zakres | Rozmiar | Warunek startu |
 |---|---|---|---|
 | 0 | **Weryfikacja zbiorów na próbce** (pola, klucz do GTFS, liczności, limity) | S – **częściowo zrobione 2026-12-15** (formaty i różnice względem dokumentacji, patrz „Wyniki fazy 0”); reszta (rozmiar, zgodność z GTFS, limity) w raporcie `scripts/przystanki.js` | próbka od właściciela (jest) |
-| 1 | `stop_id` w trasach, `scripts/przystanki.js`, `przystanki.json`, testy, workflow odświeżania. **Zrobione w kodzie 2026-12-15** (gałąź `funkcja/przystanki-faza-1-dane-i-stop-id`); `przystanki.json` powstaje przy pierwszym uruchomieniu skryptu z kluczem (nie da się z sesji Claude’a). Wspólny komponent panelu (D5) przeniesiony do fazy 2: klasa `.sheet` już wspólnie obsługuje zwijanie, brakuje wspólnego zamykania pozostałych paneli i wspólnego CSS pozycji, a to najtaniej zrobić razem z panelem przystanku | M | faza 0 |
+| 1 | `stop_id` w trasach, `scripts/przystanki.js`, `przystanki.json`, testy, workflow odświeżania. **Zrobione w kodzie 2026-12-15** (#123, poprawka dopasowania do GTFS w kolejnym PR); `przystanki.json` powstaje przy uruchomieniu skryptu z kluczem (nie da się z sesji Claude’a): `node waweye/scripts/przystanki.js odpowiedz.json stops.txt`. Wspólny komponent panelu (D5) przeniesiony do fazy 2: klasa `.sheet` już wspólnie obsługuje zwijanie, brakuje wspólnego zamykania pozostałych paneli i wspólnego CSS pozycji, a to najtaniej zrobić razem z panelem przystanku | M | faza 0 |
 | 2 | Wspólne zamykanie paneli i wspólny CSS pozycji (reszta D5), przycisk i menu „Przystanki”, warstwa od zoomu 15, panel z liniami (bez odjazdów), klikalne przystanki na trasie, „następny przystanek” w panelu pojazdu | M | faza 1 |
 | 3 | „Najbliższe przystanki” (lokalizacja) i ulubione (`localStorage`) | S | faza 2 |
 | 4 | Odjazdy wg rozkładu: Worker, `/api/odjazdy`, lista w panelu | M | faza 0; kolejność względem 3 dowolna |

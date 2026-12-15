@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pairs, parseStops, groupPoles, attachLines, fetchStops, build, main } = require('../scripts/przystanki');
+const { pairs, parseStops, parseGtfsStops, groupPoles, attachLines, checkStops, fetchStops, build, main } = require('../scripts/przystanki');
 
 const rec = (zespol, slupek, nazwa, lat, lon) => ({ values: [{ value: zespol, key: 'zespol' }, { value: slupek, key: 'slupek' }, { value: nazwa, key: 'nazwa_zespolu' },
   { value: '2336', key: 'id_ulicy' }, { value: String(lat), key: 'szer_geo' }, { value: String(lon), key: 'dlug_geo' }] });
@@ -37,27 +37,59 @@ test('groupPoles groups by stop group, sorts, and gives each group its centre', 
 });
 
 const route = (line, type, stops) => ({ line, type, variants: [{ dir: 0, headsign: 'X', stops }] });
-test('attachLines matches by stop_id (several formats) and by position + name for files without ids', () => {
+// stops.txt of the ZTM feed: stop_id is a running number, stop_code the pole number, the group number is not there.
+const GTFS = 'stop_id,stop_code,stop_name,stop_lat,stop_lon\n1,03,"Ratusz Arsenał",52.2497000000,21.0007000000\n2,01,"Baleya",52.1956210000,20.9826700000\n3,02,"Baleya",52.1959960000,20.9832780000\n9,01,"Nigdzie",52.0,20.0\n';
+test('parseGtfsStops reads the ZTM stops.txt (BOM, quotes) and rejects a file without the columns', () => {
+  const t = parseGtfsStops('\uFEFF' + GTFS);
+  assert.equal(t.length, 4);
+  assert.deepEqual(t[0], { id: '1', code: '03', name: 'Ratusz Arsenał', lat: 52.2497, lon: 21.0007 });
+  assert.deepEqual(parseGtfsStops(''), []);
+  assert.throws(() => parseGtfsStops('a,b\n1,2'), /bez kolumn/);
+});
+
+test('attachLines without stops.txt matches route stops by name and position only', () => {
   const g = groupPoles(parseStops(SAMPLE).poles);
   const lines = [
-    route('20', 'tram', [['Ratusz Arsenał', 52.2497, 21.0007, '5070_03']]),       // zespół_słupek
-    route('175', 'bus', [['Baleya 01', 52.1957, 20.98265]]),                       // no id: 5 m from 4034/01, name starts with the group's
-    route('N25', 'bus', [['Baleya', 52.195996, 20.983278, '403402']]),             // zespół+słupek
-    route('9', 'tram', [['Gdzieś', 52.1957, 20.98265]]),                            // other name: no match
-    route('1', 'tram', [['Baleya', 52.2, 20.99]])];                                // right name, 600 m away: no match
+    route('20', 'tram', [['Ratusz Arsenał', 52.2497, 21.0007, 1]]),   // an id that cannot be resolved without stops.txt: falls back to the position
+    route('175', 'bus', [['Baleya 01', 52.1957, 20.98265]]),            // name starts with the group's, 5 m from 4034/01
+    route('9', 'tram', [['Gdzieś', 52.1957, 20.98265]]),                 // other name: no match
+    route('1', 'tram', [['Baleya', 52.2, 20.99]])];                      // right name, 600 m away: no match
   const { types, stats } = attachLines(g, lines);
   const pole = (z, n) => g.find((x) => x.id === z).p.find((p) => p.n === n);
   assert.deepEqual(pole('5070', '03').l, ['20']);
   assert.deepEqual(pole('4034', '01').l, ['175']);
-  assert.deepEqual(pole('4034', '02').l, ['N25']);
   assert.deepEqual(pole('4225', '03').l, []);
-  assert.deepEqual(types, { 20: 'tram', 175: 'bus', N25: 'bus', 9: 'tram', 1: 'tram' });
-  assert.deepEqual(stats, { byId: 2, byPosition: 1, unmatched: 2 });
+  assert.equal(pole('5070', '03').g, undefined, 'no GTFS ids without stops.txt');
+  assert.deepEqual(types, { 20: 'tram', 175: 'bus', 9: 'tram', 1: 'tram' });
+  assert.deepEqual({ ...stats, gtfs: undefined }, { byId: 0, byPosition: 2, unmatched: 2, gtfs: undefined });
+});
+
+test('attachLines with stops.txt gives poles their GTFS ids and resolves route stops through them', () => {
+  const g = groupPoles(parseStops(SAMPLE).poles);
+  const lines = [
+    route('20', 'tram', [['Ratusz Arsenał', 52.2497, 21.0007, '1']]),
+    route('N25', 'bus', [['Baleya', 52.3, 21.0, '3']]),               // wrong position on purpose: the id decides
+    route('175', 'bus', [['Baleya', 52.1957, 20.98265]])];             // an old file without ids: position
+  const { stats } = attachLines(g, lines, parseGtfsStops(GTFS));
+  const pole = (z, n) => g.find((x) => x.id === z).p.find((p) => p.n === n);
+  assert.deepEqual(pole('5070', '03').g, [1]);
+  assert.deepEqual(pole('4034', '02').g, [3]);
+  assert.deepEqual(pole('4034', '02').l, ['N25']);
+  assert.deepEqual(pole('4034', '01').l, ['175']);
+  assert.deepEqual(stats.gtfs, { total: 4, matched: 3, codeAgrees: 3 });
+  assert.deepEqual({ byId: stats.byId, byPosition: stats.byPosition, unmatched: stats.unmatched }, { byId: 2, byPosition: 1, unmatched: 0 });
+});
+
+test('attachLines prefers the pole whose number equals stop_code when two poles of one name are close', () => {
+  const two = [rec('4034', '01', 'Baleya', '52.19562', '20.98267'), rec('4034', '02', 'Baleya', '52.19566', '20.98267')]; // ~4 m apart
+  const g = groupPoles(parseStops(two).poles);
+  attachLines(g, [], parseGtfsStops('stop_id,stop_code,stop_name,stop_lat,stop_lon\n7,02,"Baleya",52.19562,20.98267\n8,01,"Baleya",52.19566,20.98267\n'));
+  assert.deepEqual(g[0].p.map((p) => [p.n, p.g]), [['01', [8]], ['02', [7]]], 'stop_code wins over the nearer pole');
 });
 
 test('attachLines sorts a pole\'s lines naturally and lists each once', () => {
   const g = groupPoles(parseStops([rec('4034', '01', 'Baleya', '52.195621', '20.98267')]).poles);
-  attachLines(g, [route('175', 'bus', [['Baleya', 52.195621, 20.98267, '403401'], ['Baleya', 52.195621, 20.98267, '403401']]), route('9', 'tram', [['Baleya', 52.195621, 20.98267]]), route('N25', 'bus', [['Baleya', 52.195621, 20.98267]])]);
+  attachLines(g, [route('175', 'bus', [['Baleya', 52.195621, 20.98267, '1'], ['Baleya', 52.195621, 20.98267, '1']]), route('9', 'tram', [['Baleya', 52.195621, 20.98267]]), route('N25', 'bus', [['Baleya', 52.195621, 20.98267]])]);
   assert.deepEqual(g[0].p[0].l, ['9', '175', 'N25']);
 });
 
@@ -73,6 +105,11 @@ test('checkStops: complete answer passes; a short one, a missing example pole an
   assert.match(short, /tylko 3 zespołów/); assert.match(short, /tylko 4 słupków/);
   assert.match(build(bigAnswer().slice(1), []).problems.join(' | '), /brak słupka 5070\/03/);
   assert.match(build([...bigAnswer(), ...Array.from({ length: 700 }, () => rec('x', '1', 'Zły', '52.2', '21'))], []).problems.join(' | '), /odrzucono 700/);
+});
+test('checkStops: too few GTFS stops matched to poles fails the check', () => {
+  const g = build(bigAnswer(), []).groups;
+  assert.match(checkStops(g, { gtfs: { total: 100, matched: 20, codeAgrees: 20 } }).join(' | '), /tylko 20 z 100 przystanków GTFS/);
+  assert.deepEqual(checkStops(g, { gtfs: { total: 100, matched: 80, codeAgrees: 80 } }), []);
 });
 test('checkStops: lines must reach most poles when route files are given', () => {
   const r = build(bigAnswer(), [route('1', 'bus', [['Przystanek 1', 52.1001, 20.901]])]);
@@ -101,6 +138,8 @@ test('main writes the file only when the checks pass', async () => {
   assert.equal(await main({ file: good, log: () => {}, out, routesDir: path.join(dir, 'brak') }), 0);
   const doc = JSON.parse(fs.readFileSync(out, 'utf8'));
   assert.equal(doc.meta.groups, 2601); assert.equal(doc.meta.poles, 5201); assert.equal(doc.z[doc.z.length - 1].id, '5070');
+  const stops = path.join(dir, 'stops.txt'); fs.writeFileSync(stops, 'stop_id,stop_code,stop_name,stop_lat,stop_lon\n1,03,"Ratusz Arsenał",52.2497,21.0007\n');
+  assert.equal(await main({ file: good, stopsFile: stops, log, out, routesDir: routes }), 1, 'stops.txt is read; the lines of this fixture still reach too few poles');
   assert.equal(await main({ log, out }), 1, 'no file and no key');
   assert.match(logs.join('\n'), /Podaj plik/);
 });

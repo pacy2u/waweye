@@ -1,0 +1,7 @@
+# macOS: metadane Findera w każdym folderze
+.DS_Store
+
+# Pliki robocze do jednorazowego odświeżenia danych przystanków (waweye/scripts/przystanki.js), zapisywane w głównym folderze
+/gtfs.zip
+/stops.txt
+/przystanki-odpowiedz.json
