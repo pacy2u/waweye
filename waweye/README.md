@@ -52,6 +52,21 @@ Jednorazowa konfiguracja:
 
 Bez tokenu workflow tylko ostrzega, a PR-y scala się ręcznie jak dotąd. Po wygaśnięciu tokenu przebieg kończy się błędem; wygeneruj nowy i podmień sekret.
 
+## Rollback wdrożenia (gdy po zmianie coś nie działa)
+Dotyczy każdej zmiany, także scalonej automatycznie od Dependabota. Najpierw przywróć produkcję, potem popraw repozytorium.
+
+1. **Vercel:** [Deployments](https://vercel.com/ampm10/waweye/deployments) → ostatnie dobre wdrożenie produkcyjne → **⋯ → Instant Rollback**. Na planie Hobby można wrócić tylko do bezpośrednio poprzedniego. Po rollbacku Vercel nie przypisuje domeny produkcyjnej do nowych wdrożeń: gdy poprawka trafi na `main`, użyj na jej wdrożeniu **Promote to Production**.
+2. **GitHub:** w scalonym PR kliknij **Revert**, utwórz PR, poczekaj na `bramka` i scal. Bez tego następne wdrożenie z `main` przywróci błąd.
+3. **Po aktualizacji od Dependabota** zablokuj wadliwą wersję (można w tym samym PR), bo inaczej może wrócić i scalić się sama. W `.github/dependabot.yml`, we wpisie `npm`:
+   ```yaml
+       ignore:
+         - dependency-name: "nazwa-pakietu"
+           versions: ["1.2.3"]
+   ```
+4. **Worker Cloudflare:** rollback w Vercel go nie cofa. Gdy problem leży w `waweye/worker/`, scal **Revert**, a workflow wdroży poprzedni kod.
+
+Na koniec sprawdź produkcję: **Actions → wawEye – kontrola adresu** albo `node scripts/check-production.js`.
+
 ## Wdrożenie na Vercel
 1. Vercel → **Add New → Project** → importuj repo `pacy2u/waweye`.
 2. **Root Directory**: `waweye` (do 2026-10 `pasibus`). Framework: *Other*.
