@@ -55,7 +55,10 @@
     return { shown: rest.slice(0, limit).map((d) => ({ ...d, minutes: Math.floor((d.sec - nowSec) / 60) })), left: rest.length, total: departures.length };
   }
 
-  const api = { compareLines, index, select, poles, warsawSeconds, nextDepartures };
+  // The "direction" of a depot run is the depot's code ("R1(W)": zjazd do zajezdni), not a stop: say what it is.
+  const directionLabel = (direction) => { const m = /^(R\d+)\(.+\)$/.exec(direction || ''); return m ? `Zjazd do zajezdni ${m[1]}` : direction || ''; };
+
+  const api = { directionLabel, compareLines, index, select, poles, warsawSeconds, nextDepartures };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.wawPrzystanki = api;
 })(this);

@@ -509,6 +509,12 @@ function findChromium() {
       assert.ok(mins.filter((m, i) => i && m < mins[i - 1]).length <= 1, 'by time: ' + times); assert.ok(times.length <= 6);
       await btn.click(); assert.ok(await page.locator('.st-deps').first().isHidden(), 'closes again');
       await btn.click(); await page.waitForSelector('.st-dep-list li');
+      // A failing city API shows the reason and a retry button that asks again.
+      await page.evaluate(() => { window.__waweye.stops.dep.clear(); window.__failDepartures = true; const f = window.fetch; window.fetch = (u, ...r) => (window.__failDepartures && String(u).includes('/api/odjazdy') ? Promise.resolve(new Response('{"error":"HTTP 522 (miasto po 9000 ms)"}', { status: 502 })) : f(u, ...r)); });
+      await btn.click(); await btn.click(); await page.waitForSelector('.st-deps .st-dep-btn');
+      assert.match(await page.textContent('.st-deps'), /522.*Spróbuj ponownie/);
+      await page.evaluate(() => { window.__failDepartures = false; });
+      await page.click('.st-deps .st-dep-btn'); await page.waitForSelector('.st-dep-list li');
       await a11y(page);
       await page.screenshot({ path: `${SHOTS}/waweye-${label}-przystanki.png` });
       await page.evaluate(() => { const { state, select } = window.__waweye; select([...state.markers.keys()][0]); });
