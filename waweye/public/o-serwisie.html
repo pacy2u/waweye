@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#242428">
-<meta name="description" content="wawEye: autobusy i tramwaje Warszawy na jednej mapie, na żywo, a obok metro, parkingi, utrudnienia, strefy, zajęcia sportowe i wydarzenia. Jak działa, skąd są dane i co dalej.">
+<meta name="description" content="wawEye: autobusy i tramwaje Warszawy na jednej mapie, na żywo, a obok przystanki z odjazdami, metro, parkingi, utrudnienia, strefy, toalety, zajęcia sportowe i wydarzenia. Jak działa, skąd są dane i co dalej.">
 <title>O serwisie – wawEye</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
@@ -163,7 +163,7 @@ body > footer a { color: inherit; }
     <div>
       <span class="eyebrow"><i aria-hidden="true"></i>pozycje pojazdów co 10 s</span>
       <h1>Autobusy i tramwaje Warszawy na jednej mapie, <em>na żywo</em></h1>
-      <p class="lead">wawEye pokazuje, gdzie w tej chwili jest każdy warszawski autobus i tramwaj, a na tej samej mapie linie i stacje metra, wolne miejsca na parkingach, utrudnienia w ruchu, strefy płatnego parkowania i czystego transportu oraz zajęcia sportowe i wydarzenia z miejskich kalendarzy. Działa w przeglądarce na telefonie i komputerze. Bez instalacji, bez konta, bez reklam.</p>
+      <p class="lead">wawEye pokazuje, gdzie w tej chwili jest każdy warszawski autobus i tramwaj, a na tej samej mapie przystanki z odjazdami, linie i stacje metra, wolne miejsca na parkingach, utrudnienia w ruchu, strefy płatnego parkowania i czystego transportu, toalety publiczne oraz zajęcia sportowe i wydarzenia z miejskich kalendarzy. Działa w przeglądarce na telefonie i komputerze. Bez instalacji, bez konta, bez reklam.</p>
       <div class="cta">
         <a class="btn" href="/">Otwórz mapę
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h11M10 4l6 6-6 6"/></svg></a>
@@ -195,7 +195,7 @@ body > footer a { color: inherit; }
       <article class="feature">
         <div class="shot"><img width="480" height="1039" src="/media/ekran-mapa.webp" alt="Mapa Warszawy z pojazdami na żywo" loading="lazy"></div>
         <div class="txt"><h3><span class="ico" style="background:var(--orange)">●</span>Pojazdy na żywo</h3>
-          <p>Wszystkie autobusy i tramwaje, odświeżane co 10 s i płynnie przesuwane. Razem z tramwajami linie metra M1 i M2 ze stacjami (kliknięcie stacji pokazuje jej linie). Wyszukiwanie linii, filtr typu, tryb „Śledź”. To samo pole szuka też słów w parkingach, utrudnieniach, zajęciach sportowych i wydarzeniach (np. „teatr”, „seniorów”, „Marszałkowska”), bez względu na wielkość liter i polskie znaki.</p></div>
+          <p>Wszystkie autobusy i tramwaje, odświeżane co 10 s i płynnie przesuwane. Razem z tramwajami linie metra M1 i M2 ze stacjami (kliknięcie stacji pokazuje jej linie). Wyszukiwanie linii, filtr typu, tryb „Śledź”. To samo pole szuka też słów w parkingach, utrudnieniach, toaletach, zajęciach sportowych i wydarzeniach (np. „teatr”, „seniorów”, „Marszałkowska”), bez względu na wielkość liter i polskie znaki.</p></div>
       </article>
       <article class="feature">
         <div class="shot"><img width="480" height="1039" src="/media/ekran-pojazd.webp" alt="Karta wybranego tramwaju z danymi taboru" loading="lazy"></div>
@@ -214,6 +214,14 @@ body > footer a { color: inherit; }
       </article>
     </div>
     <div class="more">
+      <article class="feature">
+        <div class="txt"><h3><span class="ico" style="background:var(--charcoal)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="10.8" y="9" width="2.4" height="13" rx="1" fill="currentColor"/><rect x="5" y="2.5" width="14" height="8" rx="2" fill="currentColor"/><rect x="7.6" y="5" width="8.8" height="3" rx=".8" fill="#fff"/></svg></span>Przystanki i odjazdy</h3>
+          <p>Przycisk Przystanki pokazuje słupki od przybliżenia 15: te linii widocznych pojazdów albo wszystkie. Panel przystanku podaje słupki z liniami, a przycisk Odjazdy listę najbliższych kursów wg rozkładu („za 5 min”). Przy kursie, na który jedzie konkretny pojazd, widać jego numer i odległość od przystanku. Dotknięcie przenosi do pojazdu. Przystanki na trasie wybranej linii też są klikalne. Odjazdy wynikają z rozkładu, nie z objazdów ani opóźnień na dziś.</p></div>
+      </article>
+      <article class="feature">
+        <div class="txt"><h3><span class="ico" style="background:#5B6B7A;font-size:10px">WC</span>Toalety publiczne</h3>
+          <p>Przycisk WC pokazuje toalety z miejskiego zbioru. W panelu: godziny na dziś, czy jest płatna, dostępność dla osób z niepełnosprawnościami, przewijak i zarządca. Dane odświeżane co tydzień.</p></div>
+      </article>
       <article class="feature">
         <div class="txt"><h3><span class="ico" style="background:#1A73E8">◎</span>Moja lokalizacja</h3>
           <p>Niebieska kropka z okręgiem dokładności, jak w Google Maps. Mapa podąża za Tobą, dopóki jej nie przesuniesz. Na telefonach z kompasem widać też kierunek. Pozycja nie opuszcza przeglądarki.</p></div>
@@ -254,8 +262,10 @@ body > footer a { color: inherit; }
       <thead><tr><th scope="col">Co widać</th><th scope="col">Zbiór danych</th><th scope="col">Udostępnia</th><th scope="col">Odświeżanie</th></tr></thead>
       <tbody>
         <tr><td>Pozycje pojazdów</td><td><a href="https://dane.um.warszawa.pl/pl/catalogue/f319f602-7292-4e8c-b3d1-f5898aa9a638">Lokalizacja pojazdów komunikacji miejskiej</a></td><td>m.st. Warszawa (ZTM)</td><td class="f">co 10 s</td></tr>
-        <tr><td>Trasa linii i przystanki, liczba kursów w każdej godzinie (timelapse)</td><td>Rozkład jazdy w formacie GTFS (gtfs.ztm.waw.pl)</td><td>ZTM Warszawa</td><td class="f">raz na dobę</td></tr>
+        <tr><td>Trasa linii, liczba kursów w każdej godzinie (timelapse), identyfikatory przystanków</td><td>Rozkład jazdy w formacie GTFS (gtfs.ztm.waw.pl)</td><td>ZTM Warszawa</td><td class="f">raz na dobę</td></tr>
         <tr><td>Karta pojazdu</td><td><a href="https://dane.um.warszawa.pl/pl/catalogue/a8295279-8bd5-4fec-8352-d7a7b96dc129">Pojazdy transportu publicznego</a></td><td>m.st. Warszawa</td><td class="f">co godzinę</td></tr>
+        <tr><td>Przystanki i słupki</td><td>Lokalizacja przystanków komunikacji miejskiej</td><td>ZTM Warszawa (CC BY)</td><td class="f">raz na dobę</td></tr>
+        <tr><td>Odjazdy ze słupka</td><td>Odjazdy linii z przystanku (rozkład)</td><td>ZTM Warszawa (CC BY)</td><td class="f">na żądanie</td></tr>
         <tr><td>Parkingi</td><td>Wolne miejsca parkingowe</td><td>m.st. Warszawa</td><td class="f">co minutę</td></tr>
         <tr><td>Toalety (WC)</td><td>Toalety</td><td>m.st. Warszawa</td><td class="f">co tydzień</td></tr>
         <tr><td>Utrudnienia</td><td>Utrudnienia drogowe (infoulice)</td><td>m.st. Warszawa</td><td class="f">co minutę</td></tr>
@@ -276,8 +286,8 @@ body > footer a { color: inherit; }
     <p class="sub">Terminy są orientacyjne.</p>
     <ol class="route">
       <li class="stop done"><span class="pin" aria-hidden="true"></span><span class="when">Październik 2026</span><h3>Fundamenty</h3><p>Testy przy każdej zmianie, automatyczne wdrażanie, monitoring produkcji.</p></li>
-      <li class="stop"><span class="pin" aria-hidden="true"></span><span class="when">Listopad 2026</span><h3>Trasy i przystanki</h3><p>Trasa linii wybranego pojazdu (już działa), warstwa przystanków, linki do udostępniania.</p></li>
-      <li class="stop"><span class="pin" aria-hidden="true"></span><span class="when">Grudzień – styczeń</span><h3>Dla codziennego pasażera</h3><p>Instalacja na ekranie głównym, ulubione, odjazdy z przystanku, opóźnienia.</p></li>
+      <li class="stop"><span class="pin" aria-hidden="true"></span><span class="when">Listopad 2026</span><h3>Trasy i przystanki</h3><p>Trasa linii wybranego pojazdu i warstwa przystanków już działają. Dalej: linki do udostępniania.</p></li>
+      <li class="stop"><span class="pin" aria-hidden="true"></span><span class="when">Grudzień – styczeń</span><h3>Dla codziennego pasażera</h3><p>Odjazdy z przystanku już działają wg rozkładu. Dalej: instalacja na ekranie głównym, ulubione, opóźnienia.</p></li>
       <li class="stop"><span class="pin" aria-hidden="true"></span><span class="when">I–II kw. 2027</span><h3>Kontekst miasta</h3><p>Utrudnienia na Twojej linii, Veturilo, powiadomienia, ciemny motyw mapy.</p></li>
     </ol>
   </div></section>
