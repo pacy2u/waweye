@@ -89,7 +89,7 @@ Opcjonalnie dodaj do tokenu Cloudflare uprawnienie Account Analytics: Read, wted
 - `worker/` – opcjonalny pośrednik Cloudflare
 - `api/*.js` – funkcje Vercel; `lib/` – logika API, mock, handler; `lib/geocoding.js` – współrzędne z adresu dla zajęć sportowych (OpenStreetMap Nominatim, 1 zapytanie/s, pamięć podręczna)
 - `dev-server.js` – serwer lokalny
-- `scripts/metro.js` – dane warstwy metra z OpenStreetMap (testy w `test/metro.test.js`); `scripts/strefy.js` – granica SCT; `public/data/` – pliki tych warstw
+- `public/przystanki.js` – logika warstwy przystanków (indeks, filtr po widocznych liniach; testy w `test/przystanki-widok.test.js`); `scripts/metro.js` – dane warstwy metra z OpenStreetMap (testy w `test/metro.test.js`); `scripts/strefy.js` – granica SCT; `public/data/` – pliki tych warstw
 - `scripts/trasy.js` – trasy linii z GTFS ZTM do `public/data/trasy/`; `public/trasa.js` – wybór wariantu trasy (kierunek) w przeglądarce; testy w `test/trasy.test.js`
 - `scripts/check-production.js` – kontrola produkcji (monitoring); `scripts/vercel-ops.js`, `scripts/cloudflare-ops.js` – operacje wywoływane przez workflowy na żądanie
 - `PIERWSZE_KROKI.md` – krótki przewodnik dla nowych osób: funkcje aplikacji i uruchomienie lokalne

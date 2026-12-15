@@ -14,6 +14,8 @@ Gdzie: podgląd Vercel z PR (`waweye-git-<gałąź>-ampm10.vercel.app`), czyli p
 - [ ] Pojazdy pojawiają się w ciągu kilku sekund, licznik w pasku statusu pasuje do mapy
 - [ ] Kliknięcie pojazdu: panel z danymi taboru, trasa linii z przystankami; „Śledź” trzyma pojazd na środku
 - [ ] Filtry Autobusy / Tramwaje / Metro i wyszukiwanie linii działają
+- [ ] Przycisk „Przystanki” (pod „Strefy”): od zoomu 15 widać kropki, kliknięcie otwiera panel ze słupkami i liniami; „Wszystkie” pokazuje także przystanki linii bez pojazdów na mapie; menu Strefy i Przystanki nie są otwarte naraz
+- [ ] Kliknięcie przystanku na trasie wybranego pojazdu otwiera panel tego przystanku (podświetlony słupek)
 - [ ] Na telefonie panel zwija się do paska i rozwija z powrotem
 
 ## Moja lokalizacja

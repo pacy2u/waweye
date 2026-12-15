@@ -7,6 +7,8 @@
   const COLORS = { bus: '#2B2B33', tram: '#0073E6', sel: '#FC4C02' };
   // For API text that goes into divIcon/tooltip markup (Leaflet sets it as HTML).
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  // Stops layer state (module below, "Przystanki"); declared here because refresh() draws it.
+  const stops = { on: true, scope: 'visible', idx: null, loading: null, error: null, selected: null, hole: null, markers: new Map() };
   const state = { range: 'today', events: false, eventItems: [], selectedEvent: null, eventMarkers: new Map(), eventError: null, eventMeta: null, sport: false, sportItems: [], selectedSport: null, sportMarkers: new Map(), sportError: null, sportMeta: null, inc: false, incidents: [], selectedInc: null, incLayers: new Map(), incError: null, park: false, parkings: [], selectedPark: null, parkMarkers: new Map(), parkError: null, wc: false, toilets: [], selectedWc: null, wcMarkers: new Map(), wcError: null, wcLoadedAt: 0, types: { bus: true, tram: true }, query: '', words: [], selected: null, follow: false, markers: new Map(), lastOk: 0, data: [] };
 
   // Timelapse (section "Timelapse" below): predicted movement of the vehicles, up to 1000× faster than real time.
@@ -89,6 +91,7 @@
   }
 
   function refresh() {
+    drawStops();
     const showLabels = map.getZoom() >= LABEL_ZOOM, bounds = map.getBounds().pad(0.1);
     for (const m of state.markers.values()) {
       const show = !lapse.on && (visible(m.v) || state.selected === m.v.id); // the timelapse draws its own markers
@@ -106,7 +109,7 @@
 
   // Collapsed panels: only the badge and the name stay (vehicles: line, direction and "Śledź"), to uncover the map on phones.
   // One choice for all panels, remembered (waweye.panelMin); following a vehicle on a phone collapses its panel for that vehicle only.
-  const PANELS = ['panel', 'ppanel', 'wpanel', 'ipanel', 'spanel', 'epanel', 'zpanel', 'mpanel'];
+  const PANELS = ['panel', 'ppanel', 'wpanel', 'ipanel', 'spanel', 'epanel', 'zpanel', 'mpanel', 'stpanel'];
   let panelMinPref = false;
   try { panelMinPref = localStorage.getItem('waweye.panelMin') === '1'; } catch {}
   function setPanelMin(on, remember, ids = PANELS) {
@@ -119,7 +122,7 @@
   setPanelMin(panelMinPref, false);
 
   function select(id) {
-    closeZone(); closeStation();
+    closeZone(); closeStation(); closeStop();
     if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     if (state.selectedInc) deselectInc();
     if (state.selectedSport) deselectSport();
@@ -183,10 +186,10 @@
     const lines = [], stops = [];
     for (const v of route.shown) {
       lines.push(L.polyline(v.shape, { renderer: canvas, interactive: false, color: COLORS.sel, weight: 5, opacity: route.shown.length > 1 ? 0.5 : 0.75, lineJoin: 'round' }).addTo(routeLayer));
-      for (const [name, lat, lon] of v.stops) {
+      for (const [name, lat, lon, sid] of v.stops) {
         const st = L.circleMarker([lat, lon], { renderer: canvas, radius: 4, color: COLORS.sel, weight: 2, fillColor: '#fff', fillOpacity: 1 })
           .bindTooltip(esc(name), { direction: 'top', offset: [0, -4], className: 'stop-tip' }).addTo(routeLayer);
-        st.on('click', (e) => { L.DomEvent.stopPropagation(e); st.openTooltip(); });
+        st.on('click', (e) => { L.DomEvent.stopPropagation(e); st.openTooltip(); if (sid) openStopByGid(sid); });
         stops.push(st);
       }
     }
@@ -302,7 +305,7 @@
     if (!state.error && !state.lastOk) return; // still on the initial load
     const n = [...state.markers.values()].filter((m) => visible(m.v)).length; // computed now, never cached
     if (state.error) { el.className = 'err'; t.textContent = state.error; }
-    else if (state.lastOk) { el.className = 'ok'; t.textContent = `${n} pojazdów · ${new Date(state.lastOk).toLocaleTimeString('pl-PL')}${state.source === 'mock' ? ' · dane testowe' : ''}${state.parkError ? ' · parkingi: ' + state.parkError : ''}${state.wcError ? ' · WC: ' + state.wcError : ''}${state.incError ? ' · utrudnienia: ' + state.incError : ''}${sportStatus()}${eventStatus()}${zones.sctError ? ' · strefa czystego transportu: ' + zones.sctError : ''}${metro.error ? ' · metro: ' + metro.error : ''}${state.data.length === 0 && state.received > 0 ? ` · API zwróciło ${state.received}, wszystkie odrzucone (nieaktualne/poza Warszawą)` : state.data.length === 0 && state.received === 0 ? ' · API zwróciło pustą listę' : ''}`; }
+    else if (state.lastOk) { el.className = 'ok'; t.textContent = `${n} pojazdów · ${new Date(state.lastOk).toLocaleTimeString('pl-PL')}${state.source === 'mock' ? ' · dane testowe' : ''}${state.parkError ? ' · parkingi: ' + state.parkError : ''}${state.wcError ? ' · WC: ' + state.wcError : ''}${state.incError ? ' · utrudnienia: ' + state.incError : ''}${sportStatus()}${eventStatus()}${zones.sctError ? ' · strefa czystego transportu: ' + zones.sctError : ''}${metro.error ? ' · metro: ' + metro.error : ''}${stops.error ? ' · przystanki: ' + stops.error : ''}${state.data.length === 0 && state.received > 0 ? ` · API zwróciło ${state.received}, wszystkie odrzucone (nieaktualne/poza Warszawą)` : state.data.length === 0 && state.received === 0 ? ' · API zwróciło pustą listę' : ''}`; }
   }
 
   // Smooth movement between polls.
@@ -396,7 +399,7 @@
     if (state.selected) deselect();
     if (state.selectedInc) deselectInc();
     if (state.selectedWc) deselectWc();
-    closeZone(); closeStation();
+    closeZone(); closeStation(); closeStop();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
     state.selectedPark = id; fillParkPanel(p); $('ppanel').hidden = false; renderParkings();
@@ -468,7 +471,7 @@
     if (state.selected) deselect();
     if (state.selectedPark) deselectPark();
     if (state.selectedInc) deselectInc();
-    closeZone(); closeStation();
+    closeZone(); closeStation(); closeStop();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
     state.selectedWc = id; fillWcPanel(t); $('wpanel').hidden = false; renderToilets();
@@ -545,7 +548,7 @@
     const i = state.incidents.find((x) => x.id === id); if (!i) return;
     if (state.selected) deselect();
     if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
-    closeZone(); closeStation();
+    closeZone(); closeStation(); closeStop();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
     state.selectedInc = id; fillIncPanel(i); $('ipanel').hidden = false; renderIncidents();
@@ -659,7 +662,7 @@
     if (state.selectedInc !== null) deselectInc();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
-    closeStation(); zones.open = kind;
+    closeStation(); closeStop(); zones.open = kind;
     $('zp-badge').className = 'z-badge ' + kind; $('zp-badge').textContent = z.badge;
     $('zp-name').textContent = z.name; $('zp-sub').textContent = z.sub;
     const dl = $('zp-rows'); dl.textContent = '';
@@ -674,6 +677,7 @@
   }
   function showZoneMenu(show) {
     $('zmenu').hidden = !show; $('zones-btn').setAttribute('aria-expanded', show);
+    if (show) showStopsMenu(false);
   }
 
   const ZoneControl = L.Control.extend({ options: { position: 'topright' },
@@ -685,6 +689,7 @@
   for (const b of document.querySelectorAll('.z-info')) b.onclick = () => openZone(b.dataset.zone);
   $('zclose').onclick = closeZone;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('zmenu').hidden) { showZoneMenu(false); $('zones-btn').focus(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('smenu').hidden) { showStopsMenu(false); $('stops-btn').focus(); } });
   if (zonePrefs.sct) setSct(true);
 
   // ---- Metro (M1, M2): lines and stations from OpenStreetMap (scripts/metro.js); the vehicle API has no metro ----
@@ -753,7 +758,7 @@
     if (state.selectedInc !== null) deselectInc();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
-    closeZone();
+    closeZone(); closeStop();
     metro.selected = name; restyleStations(); st.mk.bringToFront();
     const badges = $('mp-badges'); badges.textContent = '';
     for (const ref of st.lines) { const b = document.createElement('span'); b.className = 'm-badge'; b.style.background = metroColour([ref]); b.textContent = ref; badges.append(b); }
@@ -774,6 +779,108 @@
   $('mclose').onclick = closeStation;
   map.on('zoomend', restyleStations);
   if (!metroPrefs.hidden && state.types.tram) setMetro(true, true);
+
+  // ---- Stops (ZTM): groups ("zespoły") of poles from public/data/przystanki.json (scripts/przystanki.js), logic in przystanki.js ----
+  // One dot per group, drawn from zoom 15 on the vehicles' canvas, behind them. "visible" shows the groups served by a line that has
+  // a vehicle on the map now (the bus/tram chips and the search box act on that), "all" every group of the chosen types.
+  // The file (140 kB gzipped) is fetched when the layer is first needed. A click opens the panel with the poles and their lines.
+  const STOPS_URL = '/data/przystanki.json', STOPS_ZOOM = 15;
+  try { Object.assign(stops, JSON.parse(localStorage.getItem('waweye.przystanki') || '{}')); } catch {}
+  if (stops.scope !== 'all') stops.scope = 'visible';
+  stops.on = stops.on !== false;
+  const saveStopsPrefs = () => { try { localStorage.setItem('waweye.przystanki', JSON.stringify({ on: stops.on, scope: stops.scope })); } catch {} };
+  const stopsLayer = L.layerGroup().addTo(map);
+  function stopStyle(g) {
+    const sel = stops.selected === g.id, r = map.getZoom() >= 17 ? 6 : 5;
+    return { radius: sel ? r + 3 : r, color: sel ? COLORS.sel : '#242428', weight: sel ? 4 : 2, fillColor: '#fff', fillOpacity: 1 };
+  }
+  function loadStops() {
+    if (stops.idx) return Promise.resolve(stops.idx);
+    return (stops.loading ||= fetch(STOPS_URL).then((res) => {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then((data) => { stops.idx = wawPrzystanki.index(data); stops.error = null; return stops.idx; })
+      .catch((e) => { stops.error = 'brak danych (' + e.message + ')'; return null; })
+      .finally(() => { stops.loading = null; drawStops(); renderStatus(); }));
+  }
+  function drawStops() {
+    const want = new Map();
+    const active = stops.on && map.getZoom() >= STOPS_ZOOM;
+    if (active && !stops.idx) loadStops();
+    if (stops.idx) {
+      if (active) {
+        const lines = new Set();
+        for (const m of state.markers.values()) if (visible(m.v)) lines.add(m.v.line);
+        const b = map.getBounds().pad(0.2);
+        for (const g of wawPrzystanki.select(stops.idx, [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], { scope: stops.scope, lines, types: state.types })) want.set(g.id, g);
+      }
+      const sel = stops.selected && stops.idx.byId.get(stops.selected);
+      if (sel) want.set(sel.id, sel); // the open stop stays on the map whatever the filters say
+    }
+    for (const [id, mk] of stops.markers) if (!want.has(id)) { stopsLayer.removeLayer(mk); stops.markers.delete(id); }
+    for (const [id, g] of want) {
+      let mk = stops.markers.get(id);
+      if (!mk) {
+        mk = L.circleMarker([g.y, g.x], { ...stopStyle(g), renderer: canvas, attribution: 'Przystanki: ZTM Warszawa' })
+          .bindTooltip(esc(g.name), { direction: 'top', offset: [0, -6], className: 'stop-tip' });
+        mk.on('click', (e) => { L.DomEvent.stopPropagation(e); openStop(g.id); });
+        mk.addTo(stopsLayer); mk.bringToBack(); stops.markers.set(id, mk);
+      } else mk.setStyle(stopStyle(g));
+    }
+  }
+  function renderStopPanel() {
+    const g = stops.idx.byId.get(stops.selected), list = wawPrzystanki.poles(stops.idx, g);
+    $('st-name').textContent = g.name;
+    $('st-sub').textContent = `Zespół ${g.id} · ${list.length} ${plural(list.length, 'słupek', 'słupki', 'słupków')}`;
+    const box = $('st-poles'); box.textContent = '';
+    for (const p of list) {
+      const row = document.createElement('div'), n = document.createElement('span'), ls = document.createElement('div');
+      row.className = 'st-pole' + (p.n === stops.hole ? ' here' : ''); n.className = 'st-pole-n'; n.textContent = p.n; ls.className = 'st-lines';
+      for (const { l, type } of p.lines) { const b = document.createElement('span'); b.className = 'st-line ' + type; b.textContent = l; ls.append(b); }
+      if (!p.lines.length) { const none = document.createElement('span'); none.className = 'st-none'; none.textContent = 'brak linii w rozkładzie'; ls.append(none); }
+      row.append(n, ls); box.append(row);
+    }
+    $('stpanel').hidden = false;
+  }
+  async function openStop(id, pole = null) {
+    const idx = await loadStops();
+    if (!idx || !idx.byId.has(id)) return;
+    if (state.selected) deselect();
+    if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
+    if (state.selectedInc !== null) deselectInc();
+    if (state.selectedSport) deselectSport();
+    if (state.selectedEvent) deselectEvent();
+    closeZone(); closeStation();
+    stops.selected = id; stops.hole = pole;
+    drawStops(); stops.markers.get(id)?.bringToFront();
+    renderStopPanel();
+  }
+  // From a route stop (4th element = GTFS stop_id): the group and the pole that stop belongs to.
+  async function openStopByGid(gid) {
+    const idx = await loadStops();
+    const hit = idx && idx.byGid.get(String(gid));
+    if (hit) openStop(hit.group.id, hit.pole.n);
+  }
+  function closeStop() {
+    if (stops.selected == null) return;
+    stops.selected = null; stops.hole = null; $('stpanel').hidden = true; drawStops();
+  }
+  function showStopsMenu(show) {
+    $('smenu').hidden = !show; $('stops-btn').setAttribute('aria-expanded', show);
+    if (show) showZoneMenu(false);
+  }
+  function renderStopsControls() {
+    $('s-on').checked = stops.on; $('stops-btn').classList.toggle('on', stops.on);
+    for (const r of document.querySelectorAll('input[name="s-scope"]')) r.checked = r.value === stops.scope;
+  }
+  const StopsControl = L.Control.extend({ options: { position: 'topright' },
+    onAdd() { const el = $('stops'); L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el); return el; } });
+  new StopsControl().addTo(map);
+  $('stops-btn').onclick = () => showStopsMenu($('smenu').hidden);
+  $('s-on').onchange = (e) => { stops.on = e.target.checked; saveStopsPrefs(); renderStopsControls(); drawStops(); };
+  for (const r of document.querySelectorAll('input[name="s-scope"]')) r.onchange = (e) => { stops.scope = e.target.value; saveStopsPrefs(); drawStops(); };
+  $('stclose').onclick = closeStop;
+  renderStopsControls();
 
   // ---- Sport classes (dataset "Zajęcia sportowe"); one marker per place, counting the classes in the chosen days ----
   const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -857,7 +964,7 @@
     if (state.selected) deselect();
     if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     if (state.selectedInc !== null) deselectInc();
-    closeZone(); closeStation();
+    closeZone(); closeStation(); closeStop();
     if (state.selectedEvent) deselectEvent();
     state.selectedSport = id; fillSportPanel(m.place); $('spanel').hidden = false; $('spanel').scrollTop = 0; renderSport();
   }
@@ -983,7 +1090,7 @@
     if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     if (state.selectedInc !== null) deselectInc();
     if (state.selectedSport) deselectSport();
-    closeZone(); closeStation();
+    closeZone(); closeStation(); closeStop();
     state.selectedEvent = id; fillEventPanel(m.place); $('epanel').hidden = false; $('epanel').scrollTop = 0; renderEvents();
   }
   function deselectEvent() {
@@ -1153,7 +1260,7 @@
     if (state.follow && matchMedia('(max-width: 699px)').matches) setPanelMin(true, false, ['panel']); // on a phone the map matters while following
     const s = state.markers.get(state.selected); if (state.follow && s) map.setView(s.mk.getLatLng(), Math.max(map.getZoom(), 15));
   };
-  map.on('click', () => { if (state.selected) deselect(); if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc(); if (state.selectedInc !== null) deselectInc(); if (state.selectedSport) deselectSport(); if (state.selectedEvent) deselectEvent(); closeZone(); closeStation(); showZoneMenu(false); });
+  map.on('click', () => { if (state.selected) deselect(); if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc(); if (state.selectedInc !== null) deselectInc(); if (state.selectedSport) deselectSport(); if (state.selectedEvent) deselectEvent(); closeZone(); closeStation(); closeStop(); showZoneMenu(false); showStopsMenu(false); });
   map.on('zoomend moveend', refresh);
 
   // ---- Timelapse ----
@@ -1327,7 +1434,7 @@
   };
   map.on('zoomend', () => { lapse.dirty = true; }); // marker size follows the zoom
 
-  window.__waweye = { lapse, setLapse, setLapseSlider, sliderToSpeed, state, zones, me, map, poll, select, deselect, selectPark, deselectPark, selectWc, deselectWc, selectInc, deselectInc, selectSport, deselectSport, selectEvent, deselectEvent, openZone, closeZone, metro, openStation, closeStation, route };
+  window.__waweye = { lapse, setLapse, setLapseSlider, sliderToSpeed, state, zones, me, map, poll, select, deselect, selectPark, deselectPark, selectWc, deselectWc, selectInc, deselectInc, selectSport, deselectSport, selectEvent, deselectEvent, openZone, closeZone, metro, openStation, closeStation, route, stops, openStop, closeStop, openStopByGid };
   poll(); setInterval(poll, POLL_MS);
   // Polling and location tracking pause while the tab is hidden (saves requests, transfer and battery) and catch up when it is shown again.
   document.addEventListener('visibilitychange', () => {
