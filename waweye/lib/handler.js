@@ -321,7 +321,7 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
       if (!r.ok) throw new Error(`GTFS niedostępny bezpośrednio (${e.message}) ani przez Workera (HTTP ${r.status})`, { cause: e });
       buf = Buffer.from(await r.arrayBuffer());
     }
-    const { lines, valid, problems, days = {} } = await (build || trasy.fromZip)(buf);
+    const { lines, valid, problems, days = {}, skipped = [] } = await (build || trasy.fromZip)(buf);
     if (problems.length) return send(502, { error: 'dane nie przeszły kontroli, magazyn bez zmian', problems: problems.slice(0, 20), via });
     const hashes = {}, changed = [];
     for (const L of lines) { hashes[L.line] = trasy.lineHash(L); if (!old || !old.hashes || old.hashes[L.line] !== hashes[L.line]) changed.push(L); }
@@ -353,7 +353,7 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
     // The meta key goes last: until it is written, readers keep seeing the previous refresh as complete.
     await post({ meta: JSON.stringify({ source: 'GTFS ZTM Warszawa (gtfs.ztm.waw.pl)', valid, refreshed, lines: Object.fromEntries(lines.map((L) => [L.line, L.type])), hashes, dayHashes }) });
     routeMetaCache = { at: 0, value: undefined };
-    return send(200, { refreshed, valid, lines: lines.length, changed: changed.length, deleted: removed.length, days: Object.keys(days).length, changedDays: daysNote ? 0 : changedDays.length, ...(daysNote && { daysNote }), via, ms: now() - t0 });
+    return send(200, { refreshed, valid, lines: lines.length, changed: changed.length, deleted: removed.length, days: Object.keys(days).length, changedDays: daysNote ? 0 : changedDays.length, ...(daysNote && { daysNote }), ...(skipped.length && { skipped }), via, ms: now() - t0 });
   } catch (e) {
     return send(502, { error: e.message });
   }
