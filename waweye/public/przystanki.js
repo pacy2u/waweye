@@ -58,7 +58,40 @@
   // The "direction" of a depot run is the depot's code ("R1(W)": zjazd do zajezdni), not a stop: say what it is.
   const directionLabel = (direction) => { const m = /^(R\d+)\(.+\)$/.exec(direction || ''); return m ? `Zjazd do zajezdni ${m[1]}` : direction || ''; };
 
-  const api = { directionLabel, compareLines, index, select, poles, warsawSeconds, nextDepartures };
+  // Brigade numbers come with and without leading zeros ("013" in the timetable, "13" or "3" from the vehicle API).
+  const normBrigade = (b) => String(b == null ? '' : b).trim().replace(/^0+(?=\d)/, '');
+
+  const APPROACH_M = 20000, NEAR_ROUTE_M = 150, EARLY_S = 300, LATE_S = 5400;
+  // Which of the listed departures have a live vehicle on the way: the vehicle has the departure's line and brigade, is on a
+  // route variant that passes the pole (a stop of the variant with one of the pole's GTFS ids) and has not reached it yet.
+  // The same brigade runs all day, so a vehicle gets the first departure of its brigade from a little ago to 90 minutes ahead;
+  // one that has passed the pole gets none. vehicles: [{id, vehicle, line, brigade, lat, lon}]; routes: {line: line file};
+  // poleIds: Set of strings; project: wawTrasa.project. Returns Map(departureKey -> {id, vehicle, metres}).
+  const departureKey = (d) => `${d.sec}|${d.line}|${d.brigade}`;
+  function approaching({ departures, vehicles, routes, poleIds, nowSec, project }) {
+    const out = new Map();
+    for (const v of vehicles) {
+      const route = routes[v.line], b = normBrigade(v.brigade);
+      if (!route || !b || !Array.isArray(route.variants)) continue;
+      let best = null;
+      for (const variant of route.variants) {
+        const stop = (variant.stops || []).find((x) => poleIds.has(String(x[3])));
+        if (!stop) continue;
+        const p = project([v.lat, v.lon], variant.shape);
+        if (p.d > NEAR_ROUTE_M) continue;
+        const ahead = project([stop[1], stop[2]], variant.shape).s - p.s;
+        if (ahead >= 0 && ahead <= APPROACH_M && (!best || p.d < best.d)) best = { d: p.d, metres: ahead };
+      }
+      if (!best) continue;
+      const dep = departures.find((d) => d.line === v.line && normBrigade(d.brigade) === b && d.sec >= nowSec - EARLY_S && d.sec <= nowSec + LATE_S && !out.has(departureKey(d)));
+      if (dep) out.set(departureKey(dep), { id: v.id, vehicle: v.vehicle, metres: best.metres });
+    }
+    return out;
+  }
+  // "800 m" (to 50 m), "1,2 km"; "przy przystanku" under 50 m.
+  const formatMetres = (m) => (m < 50 ? 'przy przystanku' : m < 1000 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
+
+  const api = { normBrigade, departureKey, approaching, formatMetres, directionLabel, compareLines, index, select, poles, warsawSeconds, nextDepartures };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.wawPrzystanki = api;
 })(this);

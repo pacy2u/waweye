@@ -134,3 +134,44 @@ test('directionLabel: depot codes are explained, real destinations stay as they 
   assert.equal(directionLabel('R-1 Kabaty'), 'R-1 Kabaty');
   assert.equal(directionLabel(null), '');
 });
+
+const { normBrigade, approaching, formatMetres, departureKey } = require('../public/przystanki');
+const { project } = require('../public/trasa');
+
+test('normBrigade and formatMetres', () => {
+  assert.equal(normBrigade('013'), '13'); assert.equal(normBrigade(' 3 '), '3'); assert.equal(normBrigade('0'), '0'); assert.equal(normBrigade(null), '');
+  assert.equal(formatMetres(20), 'przy przystanku'); assert.equal(formatMetres(830), '850 m'); assert.equal(formatMetres(1240), '1,2 km');
+});
+
+// A line running east along 52.2 N; the pole is the stop with GTFS id "77" at lon 21.010 (about 680 m from 21.000).
+const ROUTE = { variants: [{ shape: [[52.2, 21.0], [52.2, 21.02]], stops: [['Start', 52.2, 21.0, '70'], ['Pole', 52.2, 21.01, '77'], ['End', 52.2, 21.02, '80']] }] };
+const NOW = 12 * 3600;
+const dep = (o) => ({ line: '24', sec: NOW + 300, brigade: '013', direction: 'X', ...o });
+const run = (vehicles, departures = [dep()], extra = {}) => approaching({ departures, vehicles, routes: { 24: ROUTE }, poleIds: new Set(['77', '78']), nowSec: NOW, project, ...extra });
+const veh = (o) => ({ id: '1-1', vehicle: '1001', line: '24', brigade: '13', lat: 52.2, lon: 21.005, ...o });
+
+test('approaching: a vehicle of the line and brigade that has not reached the pole gets the departure', () => {
+  const r = run([veh()]);
+  const hit = r.get(departureKey(dep()));
+  assert.equal(hit.vehicle, '1001'); assert.ok(hit.metres > 300 && hit.metres < 400, 'metres ' + hit.metres); // 0.005° of longitude at 52.2° N ≈ 342 m
+});
+
+test('approaching: not for a vehicle past the pole, off the route, of another brigade or line, or too far', () => {
+  assert.equal(run([veh({ lon: 21.015 })]).size, 0, 'passed the pole');
+  assert.equal(run([veh({ lat: 52.203 })]).size, 0, 'off the route');
+  assert.equal(run([veh({ brigade: '14' })]).size, 0, 'other brigade');
+  assert.equal(run([veh({ line: '25' })], [dep()], { routes: { 25: ROUTE } }).size, 0, 'other line');
+  assert.equal(run([veh()], [dep()], { routes: {} }).size, 0, 'no route loaded');
+  assert.equal(run([veh()], [dep()], { poleIds: new Set(['99']) }).size, 0, 'the route does not pass this pole');
+  assert.equal(run([veh({ brigade: '' })]).size, 0, 'unknown brigade');
+  assert.equal(run([veh()], [dep({ sec: NOW + 7200 })]).size, 0, 'the brigade is due at the pole much later');
+  assert.equal(run([veh()], [dep({ sec: NOW - 900 })]).size, 0, 'the departure is long gone');
+});
+
+test('approaching: the first matching departure of the brigade, each departure only once', () => {
+  const early = dep({ sec: NOW - 60 }), later = dep({ sec: NOW + 1800 });
+  const r = run([veh(), veh({ id: '1-2', vehicle: '1002' })], [early, later]);
+  assert.equal(r.get(departureKey(early)).vehicle, '1001'); assert.equal(r.get(departureKey(later)).vehicle, '1002');
+  // a route stop without an id (the files shipped before stop_id) simply gives no match
+  assert.equal(run([veh()], [dep()], { routes: { 24: { variants: [{ shape: ROUTE.variants[0].shape, stops: [['Pole', 52.2, 21.01]] }] } } }).size, 0);
+});

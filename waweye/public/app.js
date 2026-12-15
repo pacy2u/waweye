@@ -804,6 +804,7 @@
       .finally(() => { stops.loading = null; drawStops(); renderStatus(); }));
   }
   function drawStops() {
+    refreshLive();
     const want = new Map();
     const active = stops.on && map.getZoom() >= STOPS_ZOOM;
     if (active && !stops.idx) loadStops();
@@ -859,12 +860,41 @@
       const li = document.createElement('li'), t = document.createElement('span'), b = document.createElement('span'), to = document.createElement('span');
       t.className = 'st-dep-time'; t.textContent = d.time; b.className = 'st-line ' + (stops.idx.types[d.line] || 'bus'); b.textContent = d.line;
       to.className = 'st-dep-to'; to.textContent = wawPrzystanki.directionLabel(d.direction); if (d.minutes < 60) { const m = document.createElement('span'); m.className = 'st-dep-in'; m.textContent = ` za ${d.minutes} min`; to.append(m); }
-      li.append(t, b, to); ul.append(li);
+      li.dataset.key = wawPrzystanki.departureKey(d); li.append(t, b, to); ul.append(li);
     }
     box.append(ul);
     const note = document.createElement('div'); note.className = 'st-dep-note';
     note.textContent = `Wg rozkładu, nie na żywo${left > shown.length ? ` · jeszcze ${left - shown.length} dziś` : ''}${entry.data.failed ? ' · część linii niedostępna' : ''}.`;
     box.append(note);
+    box._entry = entry; decorateLive(box);
+  }
+  // Vehicles on the way to this pole (line + brigade match, still before the pole on the route): a button on the departure's row.
+  // Redrawn on every poll and move while the list is open, so the distance follows the vehicle.
+  async function decorateLive(box) {
+    const entry = box._entry;
+    if (!entry || !entry.data || !box.isConnected || box.hidden || !stops.idx) return;
+    const g = stops.idx.byId.get(entry.zespol), pole = g && g.p.find((p) => p.n === entry.pole), poleIds = new Set(((pole && pole.g) || []).map(String));
+    if (!poleIds.size) return;
+    const nowSec = wawPrzystanki.warsawSeconds(new Date()), { shown } = wawPrzystanki.nextDepartures(entry.data.departures, nowSec, DEP_LIMIT);
+    const lines = [...new Set(shown.map((d) => d.line))], routes = {};
+    await Promise.all(lines.map(async (l) => { try { routes[l] = await loadRoute(l); } catch {} }));
+    if (!box.isConnected || box.hidden) return;
+    const vehicles = state.data.filter((v) => lines.includes(v.line) && !isStale(v) && (stops.idx.types[v.line] || v.type) === v.type); // a bus and a tram never share a line here
+    const hits = wawPrzystanki.approaching({ departures: shown, vehicles, routes, poleIds, nowSec, project: wawTrasa.project });
+    for (const li of box.querySelectorAll('li[data-key]')) {
+      li.querySelector('.st-live')?.remove();
+      const hit = hits.get(li.dataset.key);
+      if (!hit) continue;
+      const b = document.createElement('button'), dist = wawPrzystanki.formatMetres(hit.metres);
+      b.type = 'button'; b.className = 'st-live'; b.textContent = `${hit.vehicle} · ${dist}`;
+      b.setAttribute('aria-label', `Pojazd ${hit.vehicle} jedzie na ten przystanek, ${dist}. Pokaż na mapie`);
+      b.onclick = () => select(hit.id);
+      li.append(b);
+    }
+  }
+  function refreshLive() {
+    if (stops.selected == null || $('stpanel').hidden) return;
+    for (const box of document.querySelectorAll('#st-poles .st-deps')) decorateLive(box);
   }
   async function showDepartures(zespol, pole, box) {
     box.textContent = 'Ładuję odjazdy…';
@@ -1488,7 +1518,7 @@
   };
   map.on('zoomend', () => { lapse.dirty = true; }); // marker size follows the zoom
 
-  window.__waweye = { lapse, setLapse, setLapseSlider, sliderToSpeed, state, zones, me, map, poll, select, deselect, selectPark, deselectPark, selectWc, deselectWc, selectInc, deselectInc, selectSport, deselectSport, selectEvent, deselectEvent, openZone, closeZone, metro, openStation, closeStation, route, stops, openStop, closeStop, openStopByGid, loadDepartures };
+  window.__waweye = { lapse, setLapse, setLapseSlider, sliderToSpeed, state, zones, me, map, poll, select, deselect, selectPark, deselectPark, selectWc, deselectWc, selectInc, deselectInc, selectSport, deselectSport, selectEvent, deselectEvent, openZone, closeZone, metro, openStation, closeStation, route, stops, openStop, closeStop, openStopByGid, loadDepartures, refreshLive };
   poll(); setInterval(poll, POLL_MS);
   // Polling and location tracking pause while the tab is hidden (saves requests, transfer and battery) and catch up when it is shown again.
   document.addEventListener('visibilitychange', () => {

@@ -509,6 +509,26 @@ function findChromium() {
       assert.ok(mins.filter((m, i) => i && m < mins[i - 1]).length <= 1, 'by time: ' + times); assert.ok(times.length <= 6);
       await btn.click(); assert.ok(await page.locator('.st-deps').first().isHidden(), 'closes again');
       await btn.click(); await page.waitForSelector('.st-dep-list li');
+      // A vehicle on its way: the listed departure's line and brigade match a vehicle on the route before the pole -> a button on its row.
+      const fake = await page.evaluate(() => { const { state, stops, route } = window.__waweye;
+        const box = document.querySelector('.st-deps:not([hidden])'), pole = stops.idx.byId.get(stops.selected).p.find((p) => p.n === box.closest('.st-pole').querySelector('.st-pole-n').textContent);
+        const v = state.data.find((x) => x.type === 'bus'), now = new Date(), sec = window.wawPrzystanki.warsawSeconds(now) + 300;
+        const gid = String((pole.g || [999999])[0]), ahead = v.lon + 0.004; // about 300 m east of the vehicle
+        route.cache.set(v.line, Promise.resolve({ variants: [{ shape: [[v.lat, v.lon - 0.01], [v.lat, v.lon + 0.01]], stops: [['Test', v.lat, ahead, gid]] }] }));
+        stops.idx.types[v.line] = v.type;
+        const dep = { line: v.line, time: '12:00', sec, brigade: '0' + v.brigade, direction: 'Test', route: 'TP-TEST' };
+        box._entry = { zespol: stops.selected, pole: pole.n, data: { departures: [dep], failed: 0 } };
+        const li = document.createElement('li'); li.dataset.key = window.wawPrzystanki.departureKey(dep); box.querySelector('.st-dep-list').replaceChildren(li);
+        return { id: v.id, number: v.vehicle, hasGid: !!pole.g }; });
+      if (fake.hasGid) { // the pole has GTFS ids in przystanki.json, so the route stop can carry one
+        await page.evaluate(() => window.__waweye.refreshLive()); await page.waitForSelector('.st-live');
+        assert.match(await page.textContent('.st-live'), new RegExp('^' + fake.number + ' · (\\d+ m|przy przystanku)$'));
+        await page.click('.st-live'); await page.waitForTimeout(100);
+        assert.equal(await page.evaluate(() => window.__waweye.state.selected), fake.id, 'the button selects the vehicle');
+        assert.ok(!(await S()).panel, 'and closes the stop panel');
+        await page.evaluate((id) => { window.__waweye.deselect(); return window.__waweye.openStop(id); }, g.id);
+        await page.locator('.st-dep-btn').first().click(); await page.waitForSelector('.st-dep-list li');
+      }
       // A failing city API shows the reason and a retry button that asks again.
       await page.evaluate(() => { window.__waweye.stops.dep.clear(); window.__failDepartures = true; const f = window.fetch; window.fetch = (u, ...r) => (window.__failDepartures && String(u).includes('/api/odjazdy') ? Promise.resolve(new Response('{"error":"HTTP 522 (miasto po 9000 ms)"}', { status: 502 })) : f(u, ...r)); });
       await btn.click(); await btn.click(); await page.waitForSelector('.st-deps .st-dep-btn');

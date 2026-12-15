@@ -16,6 +16,7 @@ Gdzie: podgląd Vercel z PR (`waweye-git-<gałąź>-ampm10.vercel.app`), czyli p
 - [ ] Filtry Autobusy / Tramwaje / Metro i wyszukiwanie linii działają
 - [ ] Przycisk „Przystanki” (pod „Strefy”): od zoomu 15 widać kropki, kliknięcie otwiera panel ze słupkami i liniami; „Wszystkie” pokazuje także przystanki linii bez pojazdów na mapie; menu Strefy i Przystanki nie są otwarte naraz
 - [ ] Przycisk „Odjazdy” przy słupku w panelu przystanku pokazuje do 6 najbliższych odjazdów od teraz (czas warszawski) z linią i kierunkiem oraz „Wg rozkładu, nie na żywo”; sprawdź jeden słupek na prawdziwych danych (czy lista zaczyna się od bieżącej godziny, czy kursy nocne po północy mają sens)
+- [ ] Przy odjeździe z panelu przystanku pojawia się „numer pojazdu · odległość”, gdy ten pojazd (ta linia i brygada) jedzie na słupek i go nie minął; odległość maleje przy kolejnych odczytach, a po minięciu słupka znika; dotknięcie wybiera pojazd (sprawdź przy słupku, do którego właśnie zbliża się tramwaj, i porównaj z rozkładem)
 - [ ] Kliknięcie przystanku na trasie wybranego pojazdu otwiera panel tego przystanku (podświetlony słupek)
 - [ ] Na telefonie panel zwija się do paska i rozwija z powrotem
 
