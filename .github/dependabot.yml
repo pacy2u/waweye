@@ -1,5 +1,7 @@
 # Weekly update PRs for the app's npm packages and for the GitHub Actions used by the workflows.
-# Each PR runs "wawEye – testy" like any other change.
+# Each PR runs "wawEye – testy" like any other change. Patch/minor npm updates of the app then merge on their own
+# (.github/workflows/waweye-auto-merge-dependabota.yml). "cooldown" holds version updates back until a release is
+# 7 days old, so a broken or malicious one has time to be noticed; security updates are not delayed.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -10,6 +12,8 @@ updates:
       time: '06:00'
       timezone: Europe/Warsaw
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       zaleznosci-npm:
         patterns: ['*']
@@ -21,6 +25,8 @@ updates:
       time: '06:00'
       timezone: Europe/Warsaw
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ['*']

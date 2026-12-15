@@ -1,5 +1,5 @@
 'use strict';
-// Unit tests for the migration operations (scripts/vercel-ops.js, scripts/cloudflare-ops.js) against fake APIs.
+// Unit tests for the repository operations (scripts/vercel-ops.js, scripts/cloudflare-ops.js against fake APIs, scripts/auto-merge.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const vercelOps = require('../scripts/vercel-ops');
 const cfOps = require('../scripts/cloudflare-ops');
+const { decide } = require('../scripts/auto-merge');
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const ENV = { VERCEL_TOKEN: 'vtok', VERCEL_TEAM_ID: 'team_1', VERCEL_PROJECT_ID: 'prj_1' };
@@ -394,4 +395,21 @@ test('cloudflare test-gtfs: reports whether the Worker gets the ZTM GTFS and fro
   const s = fakeCf(); s.gtfs = { status: 502, body: { error: 'upstream: connection timed out', colo: 'IAD', ms: 10500 } };
   assert.match(await cfOps.run('test-gtfs', ['waweye-proxy'], cdeps(s, env)), /\| NIE działa \| HTTP 502 \(upstream: connection timed out\) \| IAD \| 10500 ms \|/);
   await assert.rejects(cfOps.run('test-gtfs', ['waweye-proxy'], cdeps(fakeCf(), CF_ENV)), /PROXY_SECRET/);
+});
+
+test('auto-merge: only patch and minor updates of the app dependencies merge without a person', () => {
+  const dep = (dependencyName, updateType) => ({ dependencyName, updateType });
+  const app = ['waweye/package.json', 'waweye/package-lock.json'];
+  const patch = dep('axe-core', 'version-update:semver-patch');
+  const minor = dep('eslint', 'version-update:semver-minor');
+  assert.equal(decide([patch, minor], app).merge, true);
+  assert.equal(decide([patch], ['waweye/package-lock.json']).merge, true);
+  // One major or unknown type among safe ones is enough for a manual review.
+  assert.match(decide([patch, dep('leaflet', 'version-update:semver-major')], app).reason, /leaflet/);
+  assert.match(decide([minor, dep('minimatch', '')], app).reason, /minimatch/);
+  // The video project is not covered by the tests; workflow updates touch secrets.
+  assert.equal(decide([patch], ['waweye/wideo-dla-inwestorow/video/package-lock.json']).merge, false);
+  assert.equal(decide([patch], [...app, '.github/workflows/waweye-testy.yml']).merge, false);
+  assert.equal(decide([], app).merge, false);
+  assert.equal(decide([patch], []).merge, false);
 });

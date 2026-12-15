@@ -1,0 +1,65 @@
+name: wawEye – auto-merge Dependabota
+
+# Turns on GitHub's auto-merge for Dependabot PRs that only patch/minor-update the app's npm packages
+# (waweye/scripts/auto-merge.js). GitHub merges them after the required check "bramka" passes. Major updates,
+# the video project and GitHub Actions updates wait for a person.
+# Needs "Allow auto-merge" in the repository settings and the Dependabot secret AUTOMERGE_TOKEN (waweye/README.md).
+# The merge must not use GITHUB_TOKEN: it would start no workflows on main, so "bramka" would never report there
+# and Vercel would not promote the deployment.
+on:
+  pull_request:
+
+concurrency:
+  group: waweye-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      # The base branch, not the PR: the rules that decide come from main.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Dane o aktualizacji
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0 (Dependabot bumps the SHA)
+      - name: Czy można scalić bez przeglądu
+        id: decyzja
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPENDENCIES: ${{ steps.meta.outputs.updated-dependencies-json }}
+        run: |
+          gh api "repos/$GH_REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/pliki.txt"
+          node waweye/scripts/auto-merge.js "$RUNNER_TEMP/pliki.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Ustaw auto-merge
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          MERGE: ${{ steps.decyzja.outputs.merge }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            msg="Auto-merge nie działa: brak sekretu Dependabot AUTOMERGE_TOKEN (waweye/README.md). Scal PR ręcznie."
+            echo "::warning::$msg"; echo "$msg" >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          if [ "$MERGE" = true ]; then
+            gh pr merge "$PR" --auto --merge --match-head-commit "$HEAD_SHA"
+          elif [ "$(gh pr view "$PR" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+            # A later Dependabot push can turn a minor update into a major one.
+            gh pr merge "$PR" --disable-auto
+          fi

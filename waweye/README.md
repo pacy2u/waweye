@@ -41,6 +41,17 @@ W GitHub Actions (`.github/workflows/`):
 - **wawEye – monitoring produkcji**: co 2 godziny `scripts/check-production.js` sprawdza https://waweye.vercel.app (także to, czy pojazdy na żywo znajdują się w zbiorze taboru) oraz to, czy https://pasibus.vercel.app przekierowuje na nowy adres (`--przekierowanie`). Przy awarii zakłada jedno zgłoszenie (issue) „[monitoring] wawEye nie działa poprawnie”, a GitHub wysyła e-mail. GitHub uruchamia zaplanowane przebiegi z opóźnieniem albo je pomija (2026-10-03: 4 przebiegi w 17 godzin), więc odstępy bywają dłuższe niż 2 godziny. Po pierwszej udanej kontroli zgłoszenie zamyka się samo. Ręcznie: Actions → wawEye – monitoring produkcji → Run workflow.
 - Repo jest prywatne, więc obowiązuje darmowa pula minut Actions (2000 min/mies. na koncie GitHub Free). Monitoring zużywa ok. 360 min/mies., testy kilka minut na PR. Po wyczerpaniu puli zadania się zatrzymują, nie generując kosztów (przy domyślnym limicie wydatków 0 USD).
 
+## Aktualizacje zależności (Dependabot)
+Dependabot co poniedziałek otwiera PR-y z nowymi wersjami (dopiero 7 dni po wydaniu), a poprawki bezpieczeństwa od razu. Workflow **wawEye – auto-merge Dependabota** włącza auto-merge dla PR-ów, które zmieniają tylko `waweye/package.json` i `package-lock.json` i zawierają wyłącznie aktualizacje patch/minor; GitHub scala je po przejściu `bramka`. Ręcznie scala się: aktualizacje major (i te, których typu nie da się ustalić), `wideo-dla-inwestorow/video` (testy go nie sprawdzają) i GitHub Actions (workflowy mają dostęp do sekretów). Decyzja z uzasadnieniem jest w podsumowaniu przebiegu; logika: `scripts/auto-merge.js`.
+
+Jednorazowa konfiguracja:
+1. **Settings → General → Pull Requests**: zaznacz **Allow auto-merge**.
+2. GitHub → zdjęcie profilowe → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**: tylko repo `pacy2u/waweye`, uprawnienia **Contents: Read and write** i **Pull requests: Read and write**, z datą ważności.
+3. Repo → **Settings → Secrets and variables → Dependabot** (nie *Actions*) → **New repository secret**: `AUTOMERGE_TOKEN`.
+4. **Settings → Rules → Rulesets → main – testy**: odznacz **Require branches to be up to date before merging**. Inaczej po scaleniu jednego PR pozostałe robią się nieaktualne i auto-merge na nich czeka. Skutek dotyczy wszystkich PR-ów: połączenie dwóch zmian testuje się dopiero na `main`, przed wdrożeniem na produkcję.
+
+Bez tokenu workflow tylko ostrzega, a PR-y scala się ręcznie jak dotąd. Po wygaśnięciu tokenu przebieg kończy się błędem; wygeneruj nowy i podmień sekret.
+
 ## Wdrożenie na Vercel
 1. Vercel → **Add New → Project** → importuj repo `pacy2u/waweye`.
 2. **Root Directory**: `waweye` (do 2026-10 `pasibus`). Framework: *Other*.
