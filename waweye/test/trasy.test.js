@@ -41,6 +41,7 @@ test('buildLines makes ordered variants per line, merges same-stop copies and le
   assert.equal(to.headsign, 'Pl. Piłsudskiego'); assert.equal(to.trips, 8); assert.equal(to.dir, 0);
   assert.deepEqual(to.shape, [[52.2, 21], [52.21, 21]], 'shape points in sequence order');
   assert.deepEqual(to.stops.map((s) => s[0]), ['Lotnisko Chopina', 'Pl. Piłsudskiego'], 'stops in sequence order');
+  assert.deepEqual(to.stops.map((s) => s[3]), ['1', '2'], 'every stop keeps its GTFS stop_id as the 4th element');
   assert.equal(back.headsign, 'Lotnisko Chopina');
 });
 test('checkLines wants enough lines, the known ones and usable variants', () => {
