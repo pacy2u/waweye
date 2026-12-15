@@ -25,6 +25,27 @@ function mockVehicles(now = Date.now(), n = 120) {
   return out;
 }
 
+const TOILETS = [
+  ['Hale Mirowskie', 'Śródmieście', 'toaleta stacjonarna', 52.2387509992657, 20.9989139996769, 0, 0, 0],
+  ['Park Skaryszewski, wejście od ul. Skaryszewskiej', 'Praga-Południe', 'toaleta ogólnodostępna', 52.2411, 21.0553, 1, 1, 1],
+  ['Plac Zamkowy', 'Śródmieście', 'toaleta stacjonarna', 52.2477, 21.0148, 1, 1, 0],
+  ['Pole Mokotowskie', 'Mokotów', 'toaleta kontenerowa', 52.2125, 21.0017, 1, 0, 0],
+  ['Bulwary Wiślane przy Moście Poniatowskiego', 'Śródmieście', 'toaleta kontenerowa', 52.2345, 21.0383, 0, 1, 1],
+];
+function mockToilets() {
+  const week = ['Poniedziałek', 'Wtorek', 'Środa', 'Czwartek', 'Piątek', 'Sobota', 'Niedziela'];
+  return TOILETS.map(([lokalizacja, dzielnica, typ, lat, lon, dostepnosc, platnosc, przewijak], i) => ({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: [lon, lat] },
+    properties: {
+      zarzadca: 'Urząd Dzielnicy ' + dzielnica, typ, lokalizacja, dzielnica, dostepnosc, platnosc, przewijak,
+      aktu_dan: 'Kwiecień 2026', poch_dan: 'Centrum Komunikacji Społecznej',
+      godziny: week.map((d, k) => `${d}: ${i === 0 && k > 4 ? 'nieczynne' : '07:00 - 19:00'}`).join('; '),
+      uwagi: i === 3 ? 'Toaleta czynna sezonowo' : null,
+    },
+  }));
+}
+
 const PARKINGS = [
   ['Parking Pl. Żelaznej Bramy', 52.23956, 21.001779, 47, 0], ['Parking Pałac Kultury i Nauki', 52.2318, 21.0063, 120, 85],
   ['Parking Dworzec Centralny', 52.2285, 21.0033, 300, 12], ['Parking Pl. Defilad', 52.2304, 21.0107, 80, 41],
@@ -134,4 +155,4 @@ function mockEvents() {
   ];
 }
 
-module.exports = { mockFleet, mockVehicles, mockParkings, mockIncidents, mockSport, mockEvents, MOCK_GEOCODES };
+module.exports = { mockFleet, mockVehicles, mockParkings, mockToilets, mockIncidents, mockSport, mockEvents, MOCK_GEOCODES };

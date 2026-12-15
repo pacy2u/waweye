@@ -7,7 +7,7 @@
   const COLORS = { bus: '#2B2B33', tram: '#0073E6', sel: '#FC4C02' };
   // For API text that goes into divIcon/tooltip markup (Leaflet sets it as HTML).
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const state = { range: 'today', events: false, eventItems: [], selectedEvent: null, eventMarkers: new Map(), eventError: null, eventMeta: null, sport: false, sportItems: [], selectedSport: null, sportMarkers: new Map(), sportError: null, sportMeta: null, inc: false, incidents: [], selectedInc: null, incLayers: new Map(), incError: null, park: false, parkings: [], selectedPark: null, parkMarkers: new Map(), parkError: null, types: { bus: true, tram: true }, query: '', words: [], selected: null, follow: false, markers: new Map(), lastOk: 0, data: [] };
+  const state = { range: 'today', events: false, eventItems: [], selectedEvent: null, eventMarkers: new Map(), eventError: null, eventMeta: null, sport: false, sportItems: [], selectedSport: null, sportMarkers: new Map(), sportError: null, sportMeta: null, inc: false, incidents: [], selectedInc: null, incLayers: new Map(), incError: null, park: false, parkings: [], selectedPark: null, parkMarkers: new Map(), parkError: null, wc: false, toilets: [], selectedWc: null, wcMarkers: new Map(), wcError: null, wcLoadedAt: 0, types: { bus: true, tram: true }, query: '', words: [], selected: null, follow: false, markers: new Map(), lastOk: 0, data: [] };
 
   // Timelapse (section "Timelapse" below): predicted movement of the vehicles, up to 1000× faster than real time.
   const lapse = { on: false, slider: 34, speed: 10, t0: 0, t: 0, last: 0, gen: 0, list: [], items: new Map(), sched: undefined, shown: 0, tracks: new Map(), markers: new Map(), lines: { done: 0, total: 0 }, dirty: false };
@@ -22,6 +22,7 @@
   const labelLayer = L.layerGroup().addTo(map);
   let highlight = null;
   const parkLayer = L.layerGroup();
+  const wcLayer = L.layerGroup();
   const incLayer = L.layerGroup();
   const sportLayer = L.layerGroup();
   const eventLayer = L.layerGroup();
@@ -41,6 +42,7 @@
     if (t == null) searchText.set(it, (t = fold(fields(it).flat(2).filter((x) => typeof x === 'string').join(' '))));
     return state.words.every((w) => t.includes(w));
   }
+  const WC_TEXT = (t) => [t.place, t.type, t.district, t.manager, 'wc toaleta'];
   const PARK_TEXT = (p) => [p.name, p.address, p.category];
   const INC_TEXT = (i) => [i.name, i.content];
   const SPORT_TEXT = (it) => [it.title, it.place, it.address, it.district, it.categories, it.audience, it.text];
@@ -104,7 +106,7 @@
 
   // Collapsed panels: only the badge and the name stay (vehicles: line, direction and "Śledź"), to uncover the map on phones.
   // One choice for all panels, remembered (waweye.panelMin); following a vehicle on a phone collapses its panel for that vehicle only.
-  const PANELS = ['panel', 'ppanel', 'ipanel', 'spanel', 'epanel', 'zpanel', 'mpanel'];
+  const PANELS = ['panel', 'ppanel', 'wpanel', 'ipanel', 'spanel', 'epanel', 'zpanel', 'mpanel'];
   let panelMinPref = false;
   try { panelMinPref = localStorage.getItem('waweye.panelMin') === '1'; } catch {}
   function setPanelMin(on, remember, ids = PANELS) {
@@ -118,7 +120,7 @@
 
   function select(id) {
     closeZone(); closeStation();
-    if (state.selectedPark) deselectPark();
+    if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     if (state.selectedInc) deselectInc();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
@@ -300,7 +302,7 @@
     if (!state.error && !state.lastOk) return; // still on the initial load
     const n = [...state.markers.values()].filter((m) => visible(m.v)).length; // computed now, never cached
     if (state.error) { el.className = 'err'; t.textContent = state.error; }
-    else if (state.lastOk) { el.className = 'ok'; t.textContent = `${n} pojazdów · ${new Date(state.lastOk).toLocaleTimeString('pl-PL')}${state.source === 'mock' ? ' · dane testowe' : ''}${state.parkError ? ' · parkingi: ' + state.parkError : ''}${state.incError ? ' · utrudnienia: ' + state.incError : ''}${sportStatus()}${eventStatus()}${zones.sctError ? ' · strefa czystego transportu: ' + zones.sctError : ''}${metro.error ? ' · metro: ' + metro.error : ''}${state.data.length === 0 && state.received > 0 ? ` · API zwróciło ${state.received}, wszystkie odrzucone (nieaktualne/poza Warszawą)` : state.data.length === 0 && state.received === 0 ? ' · API zwróciło pustą listę' : ''}`; }
+    else if (state.lastOk) { el.className = 'ok'; t.textContent = `${n} pojazdów · ${new Date(state.lastOk).toLocaleTimeString('pl-PL')}${state.source === 'mock' ? ' · dane testowe' : ''}${state.parkError ? ' · parkingi: ' + state.parkError : ''}${state.wcError ? ' · WC: ' + state.wcError : ''}${state.incError ? ' · utrudnienia: ' + state.incError : ''}${sportStatus()}${eventStatus()}${zones.sctError ? ' · strefa czystego transportu: ' + zones.sctError : ''}${metro.error ? ' · metro: ' + metro.error : ''}${state.data.length === 0 && state.received > 0 ? ` · API zwróciło ${state.received}, wszystkie odrzucone (nieaktualne/poza Warszawą)` : state.data.length === 0 && state.received === 0 ? ' · API zwróciło pustą listę' : ''}`; }
   }
 
   // Smooth movement between polls.
@@ -393,6 +395,7 @@
     const p = state.parkings.find((x) => x.id === id); if (!p) return;
     if (state.selected) deselect();
     if (state.selectedInc) deselectInc();
+    if (state.selectedWc) deselectWc();
     closeZone(); closeStation();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
@@ -423,6 +426,79 @@
   $('t-park').onclick = (e) => toggleParking(e.currentTarget);
   $('pclose').onclick = deselectPark;
   setInterval(pollParkings, 60000);
+
+  // ---- Public toilets (WC): one request when the layer is switched on, the dataset changes weekly ----
+  const WC_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const WC_DAY_NAMES = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+  const WC_REFRESH_MS = 60 * 60 * 1000;
+  const yesNo = (v) => (v === true ? 'tak' : v === false ? 'nie' : '');
+  const wcLabel = (t) => `<div class="wc ${state.selectedWc === t.id ? 'sel' : ''}">WC</div>`;
+
+  function renderToilets() {
+    const seen = new Set();
+    for (const t of state.toilets) {
+      if (!matches(t, WC_TEXT) && state.selectedWc !== t.id) continue;
+      seen.add(t.id);
+      let m = state.wcMarkers.get(t.id);
+      const icon = L.divIcon({ className: '', html: wcLabel(t), iconSize: null, iconAnchor: [17, 11] });
+      if (!m) {
+        m = L.marker([t.lat, t.lon], { icon, zIndexOffset: 650, keyboard: false, title: t.place }).addTo(wcLayer);
+        m.on('click', (e) => { L.DomEvent.stopPropagation(e); selectWc(t.id); });
+        state.wcMarkers.set(t.id, m);
+      } else m.setIcon(icon);
+    }
+    for (const [id, m] of state.wcMarkers) if (!seen.has(id)) { wcLayer.removeLayer(m); state.wcMarkers.delete(id); }
+    if (state.selectedWc) { const t = state.toilets.find((x) => x.id === state.selectedWc); if (t) fillWcPanel(t); else deselectWc(); }
+  }
+
+  function fillWcPanel(t) {
+    $('wp-name').textContent = t.place;
+    $('wp-addr').textContent = [t.type, t.district].filter(Boolean).join(' · ');
+    const dl = $('wp-rows'); dl.textContent = '';
+    const today = t.hours[WC_DAYS[new Date().getDay()]];
+    row(dl, 'Dziś (' + WC_DAY_NAMES[new Date().getDay()] + ')', today || (t.hoursText ? '' : 'brak danych o godzinach'));
+    row(dl, 'Płatna', yesNo(t.paid));
+    row(dl, 'Dla os. z niepełnospr.', yesNo(t.accessible));
+    row(dl, 'Przewijak', yesNo(t.changingTable));
+    row(dl, 'Uwagi', t.note); row(dl, 'Zarządca', t.manager); row(dl, 'Dane z', t.updated);
+  }
+
+  function selectWc(id) {
+    const t = state.toilets.find((x) => x.id === id); if (!t) return;
+    if (state.selected) deselect();
+    if (state.selectedPark) deselectPark();
+    if (state.selectedInc) deselectInc();
+    closeZone(); closeStation();
+    if (state.selectedSport) deselectSport();
+    if (state.selectedEvent) deselectEvent();
+    state.selectedWc = id; fillWcPanel(t); $('wpanel').hidden = false; renderToilets();
+  }
+  function deselectWc() {
+    state.selectedWc = null; $('wpanel').hidden = true; renderToilets();
+  }
+
+  async function pollToilets() {
+    if (!state.wc || document.hidden) return;
+    if (state.toilets.length && Date.now() - state.wcLoadedAt < WC_REFRESH_MS) { renderStatus(); return; }
+    try {
+      const res = await fetch('/api/toalety', { cache: 'no-store' });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || 'HTTP ' + res.status);
+      state.wcError = null; state.toilets = body.toilets; state.wcLoadedAt = Date.now(); renderToilets();
+    } catch (e) {
+      state.wcError = 'brak danych (' + e.message + ')';
+    }
+    renderStatus();
+  }
+  function toggleToilets(btn) {
+    state.wc = !state.wc;
+    btn.classList.toggle('on', state.wc); btn.setAttribute('aria-pressed', state.wc);
+    if (state.wc) { wcLayer.addTo(map); pollToilets(); }
+    else { map.removeLayer(wcLayer); if (state.selectedWc) deselectWc(); state.wcError = null; renderStatus(); }
+  }
+  $('t-wc').onclick = (e) => toggleToilets(e.currentTarget);
+  $('wclose').onclick = deselectWc;
+  setInterval(pollToilets, WC_REFRESH_MS);
 
   // ---- Road incidents ----
   const STATUS_TXT = { active: 'Trwa', planned: 'Zaplanowane', ended: 'Zakończone' };
@@ -468,7 +544,7 @@
   function selectInc(id) {
     const i = state.incidents.find((x) => x.id === id); if (!i) return;
     if (state.selected) deselect();
-    if (state.selectedPark) deselectPark();
+    if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     closeZone(); closeStation();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
@@ -579,7 +655,7 @@
   function openZone(kind) {
     const z = ZONE_INFO[kind];
     if (state.selected) deselect();
-    if (state.selectedPark) deselectPark();
+    if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     if (state.selectedInc !== null) deselectInc();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
@@ -673,7 +749,7 @@
     const st = metro.stations.find((s) => s.name === name);
     if (!st) return;
     if (state.selected) deselect();
-    if (state.selectedPark) deselectPark();
+    if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     if (state.selectedInc !== null) deselectInc();
     if (state.selectedSport) deselectSport();
     if (state.selectedEvent) deselectEvent();
@@ -779,7 +855,7 @@
   function selectSport(id) {
     const m = state.sportMarkers.get(id); if (!m) return;
     if (state.selected) deselect();
-    if (state.selectedPark) deselectPark();
+    if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     if (state.selectedInc !== null) deselectInc();
     closeZone(); closeStation();
     if (state.selectedEvent) deselectEvent();
@@ -904,7 +980,7 @@
   function selectEvent(id) {
     const m = state.eventMarkers.get(id); if (!m) return;
     if (state.selected) deselect();
-    if (state.selectedPark) deselectPark();
+    if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc();
     if (state.selectedInc !== null) deselectInc();
     if (state.selectedSport) deselectSport();
     closeZone(); closeStation();
@@ -1062,7 +1138,7 @@
   $('search').oninput = (e) => {
     lapse.dirty = true;
     state.query = e.target.value.trim().toLowerCase(); state.words = state.query ? fold(state.query).split(/\s+/) : [];
-    renderParkings(); if (state.inc) renderIncidents(); renderSport(); renderEvents();
+    renderParkings(); renderToilets(); if (state.inc) renderIncidents(); renderSport(); renderEvents();
     refresh(); // last: it also redraws the status line with the new counts
   };
   $('close').onclick = deselect;
@@ -1077,7 +1153,7 @@
     if (state.follow && matchMedia('(max-width: 699px)').matches) setPanelMin(true, false, ['panel']); // on a phone the map matters while following
     const s = state.markers.get(state.selected); if (state.follow && s) map.setView(s.mk.getLatLng(), Math.max(map.getZoom(), 15));
   };
-  map.on('click', () => { if (state.selected) deselect(); if (state.selectedPark) deselectPark(); if (state.selectedInc !== null) deselectInc(); if (state.selectedSport) deselectSport(); if (state.selectedEvent) deselectEvent(); closeZone(); closeStation(); showZoneMenu(false); });
+  map.on('click', () => { if (state.selected) deselect(); if (state.selectedPark) deselectPark(); if (state.selectedWc) deselectWc(); if (state.selectedInc !== null) deselectInc(); if (state.selectedSport) deselectSport(); if (state.selectedEvent) deselectEvent(); closeZone(); closeStation(); showZoneMenu(false); });
   map.on('zoomend moveend', refresh);
 
   // ---- Timelapse ----
@@ -1251,12 +1327,12 @@
   };
   map.on('zoomend', () => { lapse.dirty = true; }); // marker size follows the zoom
 
-  window.__waweye = { lapse, setLapse, setLapseSlider, sliderToSpeed, state, zones, me, map, poll, select, deselect, selectPark, deselectPark, selectInc, deselectInc, selectSport, deselectSport, selectEvent, deselectEvent, openZone, closeZone, metro, openStation, closeStation, route };
+  window.__waweye = { lapse, setLapse, setLapseSlider, sliderToSpeed, state, zones, me, map, poll, select, deselect, selectPark, deselectPark, selectWc, deselectWc, selectInc, deselectInc, selectSport, deselectSport, selectEvent, deselectEvent, openZone, closeZone, metro, openStation, closeStation, route };
   poll(); setInterval(poll, POLL_MS);
   // Polling and location tracking pause while the tab is hidden (saves requests, transfer and battery) and catch up when it is shown again.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopWatch();
-    else { poll(); pollParkings(); pollIncidents(); pollSport(); pollEvents(); if (me.active) startWatch(); }
+    else { poll(); pollParkings(); pollToilets(); pollIncidents(); pollSport(); pollEvents(); if (me.active) startWatch(); }
   });
   requestAnimationFrame(frame);
 })();
