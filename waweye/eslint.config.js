@@ -24,7 +24,7 @@ module.exports = [
   },
   {
     files: ['public/**/*.js'],
-    languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.commonjs, L: 'readonly', wawTrasa: 'readonly', wawPrognoza: 'readonly', toPL2000z7: 'readonly' } },
+    languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.commonjs, L: 'readonly', wawTrasa: 'readonly', wawPrzystanki: 'readonly', wawPrognoza: 'readonly', toPL2000z7: 'readonly' } },
   },
   {
     // The browser test runs code inside the page (window, document, L) from page.evaluate callbacks.

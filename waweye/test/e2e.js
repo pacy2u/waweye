@@ -129,7 +129,7 @@ function findChromium() {
     });
     await step(`${label}: the selected vehicle's line route is drawn with its stops, and cleared on deselect`, async () => {
       const R = () => page.evaluate(() => { const { map, route } = window.__waweye; let lines = 0, stops = 0;
-        map.eachLayer((l) => { if (l instanceof L.Polyline && l.options.color === '#FC4C02' && !l.options.interactive) lines++; if (l instanceof L.CircleMarker && l.getTooltip && l.getTooltip()) stops++; });
+        map.eachLayer((l) => { if (l instanceof L.Polyline && l.options.color === '#FC4C02' && !l.options.interactive) lines++; if (l instanceof L.CircleMarker && l.getTooltip && l.getTooltip() && !/Przystanki/.test(l.options.attribution || '')) stops++; });
         return { lines, stops, shown: route.shown.length, want: route.shown.reduce((n, v) => n + v.stops.length, 0), text: document.getElementById('p-route').textContent,
           hidden: document.getElementById('p-route').hidden }; });
       const pick = (line) => page.evaluate((line) => { const { state, select } = window.__waweye; const m = [...state.markers.values()].find((x) => x.v.line === line); select(m.v.id); return m.v.id; }, line);
@@ -465,6 +465,52 @@ function findChromium() {
       const z = await Z(); assert.ok(!z.sct && !z.btn); assert.equal(z.prefs.sct, false);
       await page.click('#zones-btn'); assert.ok(await page.isHidden('#zmenu'));
     });
+    await step(`${label}: stops layer: own button and menu, dots from zoom 15, panel with poles and lines`, async () => {
+      const S = () => page.evaluate(() => { const { map, stops } = window.__waweye;
+        return { n: [...stops.markers.values()].filter((m) => map.hasLayer(m)).length, err: stops.error, sel: stops.selected,
+          panel: !document.getElementById('stpanel').hidden, exp: document.getElementById('stops-btn').getAttribute('aria-expanded'),
+          zexp: document.getElementById('zones-btn').getAttribute('aria-expanded'), prefs: localStorage.getItem('waweye.przystanki') }; });
+      await page.click('#stops-btn'); let s = await S();
+      assert.equal(s.exp, 'true'); assert.ok(await page.isVisible('#smenu'));
+      assert.ok(await page.isChecked('#s-on'), 'on by default'); assert.ok(await page.isChecked('input[name="s-scope"][value="visible"]'));
+      await page.click('#zones-btn'); s = await S();
+      assert.ok(s.zexp === 'true' && s.exp === 'false' && !(await page.isVisible('#smenu')), 'the two menus never stay open together');
+      await page.keyboard.press('Escape'); await page.click('#stops-btn'); await page.keyboard.press('Escape');
+      assert.equal((await S()).exp, 'false', 'Esc closes the menu');
+      await page.click('#stops-btn'); await page.check('input[name="s-scope"][value="all"]');
+      assert.equal(JSON.parse((await S()).prefs).scope, 'all', 'choice is remembered'); await page.keyboard.press('Escape');
+      await page.fill('#search', 'zzz'); // no vehicle on top of a stop when clicking
+      await page.evaluate(() => { window.__waweye.map.setView([52.2351, 21.0079], 14, { animate: false }); });
+      await page.waitForTimeout(300); assert.equal((await S()).n, 0, 'nothing below zoom 15');
+      await page.evaluate(() => { window.__waweye.map.setView([52.2351, 21.0079], 15, { animate: false }); });
+      await page.waitForFunction(() => window.__waweye.stops.idx && window.__waweye.stops.markers.size > 0);
+      s = await S(); assert.ok(s.n > 5 && s.err === null, 'dots appear at zoom 15: ' + s.n);
+      assert.equal(await page.locator('.leaflet-overlay-pane canvas').count(), 1, 'stops share the vehicles canvas');
+      const g = await page.evaluate(() => { const { map, stops } = window.__waweye;
+        const id = [...stops.markers.keys()].find((k) => stops.idx.byId.get(k).p.length >= 2) || [...stops.markers.keys()][0];
+        const grp = stops.idx.byId.get(id); map.setView([grp.y, grp.x], 17, { animate: false }); return { id, name: grp.name, poles: grp.p.length }; });
+      await page.waitForTimeout(300);
+      const pt = await page.evaluate((id) => { const { map, stops } = window.__waweye; const r = map.getContainer().getBoundingClientRect(), p = map.latLngToContainerPoint(stops.markers.get(id).getLatLng());
+        return { x: r.left + p.x, y: r.top + p.y }; }, g.id);
+      await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(150);
+      s = await S(); assert.ok(s.panel && s.sel === g.id, 'a click opens the stop panel');
+      assert.equal(await page.textContent('#st-name'), g.name);
+      assert.match(await page.textContent('#st-sub'), new RegExp('Zespół ' + g.id));
+      assert.equal(await page.locator('.st-pole').count(), g.poles);
+      assert.match(await page.textContent('#stpanel'), /ZTM Warszawa/);
+      await a11y(page);
+      await page.screenshot({ path: `${SHOTS}/waweye-${label}-przystanki.png` });
+      await page.evaluate(() => { const { state, select } = window.__waweye; select([...state.markers.keys()][0]); });
+      assert.ok(!(await S()).panel, 'selecting a vehicle closes the stop panel');
+      await page.evaluate((id) => { window.__waweye.deselect(); return window.__waweye.openStop(id); }, g.id);
+      assert.ok((await S()).panel); await page.click('#stclose'); s = await S(); assert.ok(!s.panel && s.sel === null);
+      await page.evaluate(() => window.__waweye.openStopByGid(0)); assert.ok(!(await S()).panel, 'an unknown stop_id opens nothing');
+      await page.click('#stops-btn'); await page.uncheck('#s-on'); await page.waitForTimeout(100); assert.equal((await S()).n, 0, 'switched off: no dots');
+      await page.evaluate(() => { localStorage.removeItem('waweye.przystanki'); });
+      await page.check('#s-on'); await page.check('input[name="s-scope"][value="visible"]'); await page.keyboard.press('Escape'); await page.evaluate(() => { localStorage.removeItem('waweye.przystanki'); });
+      await page.fill('#search', '');
+    });
+
     await step(`${label}: metro M1/M2 comes with the trams, stations open a panel, own chip hides it`, async () => {
       const M = () => page.evaluate(() => { const { map, metro } = window.__waweye; let lines = [], prefs = null;
         map.eachLayer((l) => { if (l instanceof L.Polyline && !(l instanceof L.Polygon) && !l.options.interactive && /Metro/.test(l.options.attribution || '')) lines.push(l.options.color); });

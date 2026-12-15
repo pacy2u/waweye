@@ -94,6 +94,25 @@
   </div>
 </div>
 
+<!-- Stops layer: a second control under the zoom buttons, like the zones (app.js, "Przystanki"; data in data/przystanki.json). -->
+<div id="stops" class="zones">
+  <button id="stops-btn" type="button" title="Przystanki" aria-label="Przystanki" aria-expanded="false" aria-controls="smenu">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="10.8" y="9" width="2.4" height="13" rx="1" fill="currentColor"/><rect x="5" y="2.5" width="14" height="8" rx="2" fill="currentColor"/><rect x="7.6" y="5" width="8.8" height="3" rx=".8" fill="#fff"/></svg>
+  </button>
+  <div id="smenu" hidden>
+    <div class="z-title">Przystanki</div>
+    <div class="z-row">
+      <label><input type="checkbox" id="s-on"><span class="z-sw stop" aria-hidden="true"></span>Pokaż przystanki</label>
+    </div>
+    <fieldset class="s-scope">
+      <legend>Które</legend>
+      <label><input type="radio" name="s-scope" value="visible" checked>Linie widocznych pojazdów</label>
+      <label><input type="radio" name="s-scope" value="all">Wszystkie</label>
+    </fieldset>
+    <div class="z-note">Przystanki widać od przybliżenia 15. Wszystkie = autobusy i tramwaje według przycisków u góry.</div>
+  </div>
+</div>
+
 <!-- Timelapse (public/app.js, "Timelapse"; prediction in public/prognoza.js): vehicles moving on along their routes, 0–1000× faster. -->
 <section id="lapse" aria-label="Timelapse" hidden>
   <div class="l-head">
@@ -188,6 +207,19 @@
   <p class="z-foot">Pozycji pociągów metra nie ma w danych miasta, więc mapa pokazuje tylko linie i stacje. Przebieg i stacje z OpenStreetMap (© współtwórcy OSM, ODbL).</p>
 </aside>
 
+<aside id="stpanel" class="sheet" hidden>
+  <div class="p-ctrl">
+    <button class="p-collapse" aria-label="Zwiń szczegóły" title="Zwiń szczegóły" aria-expanded="true" aria-controls="stpanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button id="stclose" aria-label="Zamknij przystanek">×</button>
+  </div>
+  <div class="p-head">
+    <div class="st-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="10.8" y="9" width="2.4" height="13" rx="1" fill="currentColor"/><rect x="5" y="2.5" width="14" height="8" rx="2" fill="currentColor"/><rect x="7.6" y="5" width="8.8" height="3" rx=".8" fill="#fff"/></svg></div>
+    <div class="meta"><div id="st-name" class="p-name"></div><div id="st-sub" class="p-addr"></div></div>
+  </div>
+  <div id="st-poles" class="st-poles"></div>
+  <p class="z-foot">Lokalizacje przystanków i numery słupków: ZTM Warszawa (dane miasta, CC BY). Linie na słupku wynikają z rozkładu jazdy, nie z objazdów na dziś.</p>
+</aside>
+
 <aside id="spanel" class="sheet" hidden>
   <div class="p-ctrl">
     <button class="p-collapse" aria-label="Zwiń szczegóły" title="Zwiń szczegóły" aria-expanded="true" aria-controls="spanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -217,6 +249,7 @@
 <script src="vendor/leaflet.js"></script>
 <script src="pl2000.js"></script>
 <script src="trasa.js"></script>
+<script src="przystanki.js"></script>
 <script src="prognoza.js"></script>
 <script src="app.js"></script>
 </body>
