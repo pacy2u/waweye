@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { splitCsv, pickVariants, buildLines, checkLines, validity, main } = require('../scripts/trasy');
+const { dropUnusableNames, splitCsv, pickVariants, buildLines, checkLines, validity, main } = require('../scripts/trasy');
 const { project, chooseVariants, mainPerDirection, expired } = require('../public/trasa');
 
 test('splitCsv reads GTFS quoting', () => {
@@ -50,6 +50,14 @@ test('checkLines wants enough lines, the known ones and usable variants', () => 
   const bad = [{ line: '1/2', type: 'bus', variants: [{ headsign: 'X', shape: [[52.2, 21]], stops: [['A', 50.0, 19.9]] }] }];
   const q = checkLines(bad).join('; ');
   assert.match(q, /nazwę pliku/); assert.match(q, /brak przebiegu/); assert.match(q, /mniej niż 2 przystanki/); assert.match(q, /poza okolicą Warszawy/);
+});
+test('dropUnusableNames leaves out lines with names that cannot be keys, from lines and days, and reports them', () => {
+  const ok = { line: '175', type: 'bus', variants: [] }, odd = { line: 'ŚW', type: 'bus', variants: [] };
+  const days = { '2026-12-15': { 175: [[1]], ŚW: [[2]] } };
+  const r = dropUnusableNames([ok, odd], days);
+  assert.deepEqual(r.lines, [ok]); assert.deepEqual(r.days, { '2026-12-15': { 175: [[1]] } }); assert.deepEqual(r.skipped, ['ŚW']);
+  const same = dropUnusableNames([ok], days);
+  assert.equal(same.lines.length, 1); assert.equal(same.days, days); assert.deepEqual(same.skipped, []);
 });
 test('validity spans the calendar', () => {
   assert.deepEqual(validity([{ start_date: '20261006', end_date: '20261006' }, { start_date: '20261005', end_date: '20261014' }]), { from: '2026-10-05', to: '2026-10-14' });
@@ -153,12 +161,13 @@ async function fakeWorker() {
   };
   return { kv, writes, env, fetchImpl, handle };
 }
-const call = async (handler, url, opts, headers = {}) => {
+// By default the call carries the cron's bearer token (ENV.CRON_SECRET); other handlers ignore the header.
+const call = async (handler, url, opts, headers = { authorization: 'Bearer c' }) => {
   const res = { headers: {}, statusCode: 0, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = b; } };
   await handler({ method: 'GET', url, headers }, res, opts);
   return { status: res.statusCode, body: JSON.parse(res.body), cache: res.headers['Cache-Control'] };
 };
-const ENV = { UPSTREAM_URL: 'https://w.dev', UPSTREAM_SECRET: 's' };
+const ENV = { UPSTREAM_URL: 'https://w.dev', UPSTREAM_SECRET: 's', CRON_SECRET: 'c' };
 
 test('worker route store: read, write in batches, delete, meta; needs the secret and valid names', async () => {
   const w = await fakeWorker();
@@ -193,6 +202,7 @@ test('refresh: checks the data and writes nothing when it fails; then writes onl
   r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now, build });
   assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.lines, 2); assert.equal(r.body.changed, 2); assert.equal(r.body.via, 'bezpośrednio');
   assert.equal(w.writes.at(-1), 'trasy:v1:meta', 'meta written last');
+  assert.equal(r.body.skipped, undefined, 'nothing skipped in the normal case');
   // The app reads a line with the timetable's validity; CDN may keep it for an hour.
   const line = await call(routeHandler, '/api/trasa?linia=175', { env: ENV, fetchImpl: w.fetchImpl });
   assert.equal(line.status, 200); assert.equal(line.body.line, '175'); assert.deepEqual(line.body.valid, { from: '2026-10-05', to: '2026-10-14' });
@@ -200,7 +210,7 @@ test('refresh: checks the data and writes nothing when it fails; then writes onl
   assert.equal((await call(routeHandler, '/api/trasa?linia=999', { env: ENV, fetchImpl: w.fetchImpl })).status, 404);
   const meta = await call(routeHandler, '/api/trasa?meta=1', { env: ENV, fetchImpl: w.fetchImpl });
   assert.equal(meta.body.lines, 2); assert.equal(meta.body.refreshed, '2026-10-06T02:00:00.000Z'); assert.ok(!('hashes' in meta.body));
-  // Called again within 12 h: nothing happens (anyone may call it when there is no CRON_SECRET).
+  // Called again within 12 h: nothing happens .
   t += 3600e3;
   r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now, build });
   assert.match(r.body.skipped, /niedawno/);
@@ -212,10 +222,16 @@ test('refresh: checks the data and writes nothing when it fails; then writes onl
   t += 24 * 3600e3; resetRouteState(); w.writes.length = 0;
   r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now, build: async () => ({ ...built, lines: built.lines.slice(1), problems: [] }) });
   assert.equal(r.body.deleted, 1); assert.ok(w.writes.includes('-trasy:v1:line:17'));
-  // With CRON_SECRET set only Vercel's cron (or the proxy secret) may run it.
+  // Only Vercel's cron (CRON_SECRET) or the proxy secret may run it; without CRON_SECRET the route is off (fail closed).
   resetRouteState();
-  assert.equal((await call(routesRefreshHandler, '/api/odswiez-trasy', { env: { ...ENV, CRON_SECRET: 'c' }, fetchImpl: w.fetchImpl, now, build })).status, 401);
-  assert.notEqual((await call(routesRefreshHandler, '/api/odswiez-trasy', { env: { ...ENV, CRON_SECRET: 'c' }, fetchImpl: w.fetchImpl, now, build }, { authorization: 'Bearer c' })).status, 401);
+  const noAuth = (env, headers) => call(routesRefreshHandler, '/api/odswiez-trasy', { env, fetchImpl: w.fetchImpl, now, build }, headers);
+  assert.equal((await noAuth(ENV, {})).status, 401);
+  assert.equal((await noAuth(ENV, { authorization: 'Bearer x' })).status, 401);
+  assert.equal((await noAuth(ENV, { authorization: 'Bearer c' })).status, 200);
+  assert.equal((await noAuth(ENV, { 'x-proxy-secret': 's' })).status, 200);
+  const { CRON_SECRET, ...noCron } = ENV;
+  assert.equal((await noAuth(noCron, {})).status, 503);
+  assert.equal((await noAuth(noCron, { authorization: 'Bearer undefined' })).status, 503);
 });
 
 test('refresh falls back to the Worker when the direct download fails; /api/trasa without a Worker is a 404', async () => {
@@ -297,4 +313,40 @@ test('worker stores the days; refresh writes changed days only and deletes the o
   r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: oldWorker, now, build: async () => ({ ...built, days: { ...next, '2026-10-10': { 175: [[2], []] } }, problems: [] }) });
   assert.equal(r.status, 200); assert.match(r.body.daysNote, /nie obsługuje dni/);
   assert.deepEqual(JSON.parse(w.kv.get('trasy:v1:meta')).dayHashes, {});
+});
+
+test('/api/trasa: made-up lines and days are 404 without a Worker call; meta and lookups use the cached meta', async () => {
+  const { routesRefreshHandler, routeHandler, resetRouteState } = require('../lib/handler');
+  const w = await fakeWorker();
+  const built = await fromZip(MINI);
+  const days = { '2026-10-06': { 175: [[3], []] } };
+  resetRouteState();
+  await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now: () => Date.parse('2026-10-06T02:00:00Z'), build: async () => ({ ...built, days, problems: [] }) });
+  resetRouteState();
+  const seen = [];
+  const counting = (url, init) => { seen.push(new URL(url).searchParams.toString()); return w.fetchImpl(url, init); };
+  const get = (q) => call(routeHandler, '/api/trasa?' + q, { env: ENV, fetchImpl: counting });
+  assert.equal((await get('linia=999')).status, 404);
+  assert.equal((await get('linia=1&x=1')).status, 404);
+  assert.equal((await get('dzien=2026-11-01')).status, 404);
+  assert.deepEqual(seen, ['resource=trasy&meta=1'], 'only the one meta read, nothing per made-up value');
+  assert.equal((await get('linia=175&x=' + Math.random())).status, 200);
+  assert.equal((await get('dzien=2026-10-06')).status, 200);
+  assert.equal((await get('meta=1')).status, 200);
+  assert.equal((await get('meta=1&y=2')).status, 200);
+  assert.equal(seen.filter((q) => q.endsWith('meta=1')).length, 1, 'meta=1 comes from the 10-minute cache, not a Worker read each time');
+  assert.equal((await get('linia=../x')).status, 400);
+  // Empty store (no meta): everything is a 404 and the app falls back to the static files.
+  const empty = await fakeWorker(); resetRouteState();
+  assert.equal((await call(routeHandler, '/api/trasa?linia=175', { env: ENV, fetchImpl: empty.fetchImpl })).status, 404);
+  assert.equal((await call(routeHandler, '/api/trasa?meta=1', { env: ENV, fetchImpl: empty.fetchImpl })).status, 404);
+});
+
+test('refresh reports the lines it left out because of their names, and still writes the rest', async () => {
+  const { routesRefreshHandler, resetRouteState } = require('../lib/handler');
+  const w = await fakeWorker();
+  const built = await fromZip(MINI);
+  resetRouteState();
+  const r = await call(routesRefreshHandler, '/api/odswiez-trasy', { env: ENV, fetchImpl: w.fetchImpl, now: () => Date.parse('2026-12-15T02:00:00Z'), build: async () => ({ ...built, problems: [], skipped: ['ŚW'] }) });
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepEqual(r.body.skipped, ['ŚW']); assert.equal(r.body.lines, 2);
 });
