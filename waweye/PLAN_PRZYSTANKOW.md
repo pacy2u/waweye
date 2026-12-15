@@ -45,7 +45,7 @@ Wszystkie trzy: JSON, aktualizacja codziennie, licencja CC BY, dostawca ZTM. Wyw
 
 | Zbiór | Endpoint | Parametry | Odpowiedź |
 |---|---|---|---|
-| Lokalizacja przystanków komunikacji miejskiej | `get_ztm_przystanki_komunikacji_miejskiej` | brak (zbiorczy); strona katalogu wspomina też parametr `apikey` (GUID), a przykład używa `Authorization`, więc dokumentacja jest niespójna | lista rekordów `values`, każdy to pary `key`/`value`: `zespol` („1001”), `slupek` („01”), `nazwa_zespolu`, `id_ulicy`, `szer_geo`, `dlug_geo` (teksty), `kierunek`, `obowiazuje_od` („2025-04-01 00:00:00.0”) |
+| Lokalizacja przystanków komunikacji miejskiej | `get_ztm_przystanki_komunikacji_miejskiej` | brak (zbiorczy); strona katalogu wspomina też parametr `apikey` (GUID), a przykład używa `Authorization`, więc dokumentacja jest niespójna | lista rekordów `values`, każdy to pary `key`/`value`: `zespol` („1001”), `slupek` („01”), `nazwa_zespolu`, `id_ulicy`, `szer_geo`, `dlug_geo` (teksty); dokumentacja podaje też `kierunek` i `obowiazuje_od`, ale **próbka ich nie zawiera** (patrz „Wyniki fazy 0”) |
 | Linie dostępne na przystanku | `get_ztm_lista_linii_na_przystanku` | `busstopId` (zespół), `busstopNr` (słupek) | lista `{values:[{key:"linia", value:"23"}]}`, jedna linia na element |
 | Odjazdy linii z przystanku | `get_ztm_odjazdy_linii_z_przystanku` | `busstopId`, `busstopNr`, `line` | lista rekordów (tablice par `key`/`value`): `czas` („06:46:00”), `brygada`, `kierunek`, `trasa`, `symbol_1`, `symbol_2` |
 
@@ -53,7 +53,18 @@ Skutki dla planu:
 - **Linie i odjazdy są tylko per słupek (i per linia dla odjazdów).** Pełny zrzut linii to ok. 8 tys. zapytań, więc statyczną listę linii budujemy z GTFS, a zbiór miejski służy do panelu na żądanie. Lista odjazdów jednego słupka to 1 zapytanie o linie + N zapytań o odjazdy (**N+1 potwierdzone**), więc cache CDN i łączenie po stronie serwera są obowiązkowe.
 - Odjazdy nie mają parametru daty ani dnia: nie wiadomo, czy zwracają dziś, czy cały rozkład [Zgaduję: dziś]; sprawdzić na próbce. `czas` może przekraczać 24:00 (kursy nocne) [Zgaduję].
 - Pola liczbowe są tekstami; `zespol`+`slupek` to klucz do `stop_id` w GTFS [Zgaduję: format „zespół_słupek”].
-- Zbiór przystanków ma `kierunek` i `id_ulicy`, więc słupki można podpisać kierunkiem w panelu.
+- Zbiór przystanków w próbce nie ma `kierunek`, więc słupki podpisujemy kierunkiem z GTFS; `id_ulicy` jest, ale bez słownika ulic niewiele daje.
+
+### Wyniki fazy 0: próbka z API (właściciel, 2026-12-15) [Pewne]
+
+Zapytania z komputera właściciela z prawdziwym kluczem działają; wcześniejsza „Strona zablokowana” pochodziła z przykładowego tekstu zamiast klucza w nagłówku. Z sesji Claude’a API wciąż zwraca 502, więc zrzut pełnego zbioru i weryfikacja względem GTFS wymagają uruchomienia na komputerze właściciela albo w Workerze.
+
+- **Przystanki:** odpowiedź to tablica `[{"values":[{"key","value"},…]}]` (bez zewnętrznego obiektu). W pierwszych 12 rekordach **brak `kierunek` i `obowiazuje_od`**, choć dokumentacja je podaje; są tylko `zespol`, `slupek`, `nazwa_zespolu`, `id_ulicy`, `szer_geo`, `dlug_geo`. Kolejność rekordów jest dowolna, współrzędne to teksty („52.2103”). Kierunek słupka trzeba więc brać z GTFS (nagłówki kursów), nie ze zbioru.
+- **Linie:** `[{"values":[{"key":"linia","value":"20"}]},…]`. Dla zespołu 5070, słupka 03: 20, 23, 24 i 19 (dokumentacja podaje trzy, więc przykład jest nieaktualny). **Brak informacji o rodzaju pojazdu** (autobus/tramwaj), a numery się mieszają, więc rodzaj bierzemy z indeksu tras GTFS.
+- **Odjazdy:** `[[{"key","value"},…],…]`, jedna tablica na kurs: `czas` („HH:MM:SS”), `brygada` („015”, „1”, „013”: **niejednolite zera wiodące**), `kierunek`, `trasa`, `symbol_1`, `symbol_2` (w próbce `null`). **Kolejność jest losowa** (08:05, 09:16, 13:41, 05:42, …), więc trzeba sortować. W próbce jest cały dzień od 05:42 do 20:44 i dalej, nie „najbliższe odjazdy”; filtr „od teraz” robimy po naszej stronie. Czy to dziś, czy inny dzień rozkładowy: nie wiadomo (brak parametru daty). Czasów po 24:00 w próbce nie widać (próbka ucięta).
+- **Wniosek o dużym znaczeniu:** `brygada` z odjazdów odpowiada polu `Brigade` z API pojazdów, które aplikacja już czyta (`lib/warsaw.js:46`, panel pojazdu). Dopasowanie linia + brygada daje odjazd → konkretny pojazd, czyli **prawdziwe „pojazd jedzie na ten przystanek” i szacowanie opóźnienia** (faza 5 staje się tańsza i dokładniejsza, niż zakładał plan). Do sprawdzenia: zera wiodące i format brygady po obu stronach.
+
+Nadal otwarte (do skryptu `scripts/przystanki.js` i pierwszego uruchomienia): liczba rekordów i rozmiar pełnej odpowiedzi przystanków, zgodność `zespol`+`slupek` z `stop_id` w GTFS (raport niedopasowanych), obecność czasów po 24:00, limity zapytań.
 
 Założenia do zweryfikowania na próbce [Zgaduję]:
 - klucz przystanku „zespół_słupek” zgodny z `stop_id` w GTFS;
@@ -70,12 +81,12 @@ Ryzyka:
 
 | # | Zakres | Rozmiar | Warunek startu |
 |---|---|---|---|
-| 0 | **Weryfikacja zbiorów na próbce** (pola, klucz do GTFS, liczności, limity) | S | dostęp do `dane.um.warszawa.pl` z kluczem (nowa sesja albo próbka wklejona przez właściciela) |
+| 0 | **Weryfikacja zbiorów na próbce** (pola, klucz do GTFS, liczności, limity) | S – **częściowo zrobione 2026-12-15** (formaty i różnice względem dokumentacji, patrz „Wyniki fazy 0”); reszta (rozmiar, zgodność z GTFS, limity) w raporcie `scripts/przystanki.js` | próbka od właściciela (jest) |
 | 1 | Wspólny komponent panelu (D5), potem `scripts/przystanki.js`, `przystanki.json`, testy, workflow odświeżania, `stop_id` w trasach | M | faza 0 |
 | 2 | Przycisk i menu „Przystanki”, warstwa od zoomu 15, panel z liniami (bez odjazdów), klikalne przystanki na trasie, „następny przystanek” w panelu pojazdu | M | faza 1 |
 | 3 | „Najbliższe przystanki” (lokalizacja) i ulubione (`localStorage`) | S | faza 2 |
 | 4 | Odjazdy wg rozkładu: Worker, `/api/odjazdy`, lista w panelu | M | faza 0; kolejność względem 3 dowolna |
-| 5 | Pojazdy zbliżające się do przystanku (rzutowanie pozycji na kształt trasy, logika z `prognoza.js`) | L | fazy 2 i 4 |
+| 5 | Pojazdy zbliżające się do przystanku: dopasowanie odjazdu do pojazdu po linii i **brygadzie** (`Brigade` z API pojazdów), uzupełnione rzutowaniem pozycji na kształt trasy (logika z `prognoza.js`); z tego też szacowane opóźnienie | M–L | fazy 2 i 4 |
 
 Każda faza: testy jednostkowe i E2E, wpis w `README.md`, `LISTA_REGRESJI_RECZNEJ.md` i `ROADMAPA.md`.
 
