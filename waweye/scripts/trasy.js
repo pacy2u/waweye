@@ -80,7 +80,7 @@ function buildLines({ routes, trips, stopTimes, shapes, stops }) {
       const head = [...L.heads].filter(([k]) => k.startsWith(key + '|')).sort((a, b) => b[1] - a[1])[0];
       const pts = (shapes.get(v.shape) || []).slice().sort((a, b) => a[0] - b[0]).map(([, lat, lon]) => [round(lat), round(lon)]);
       const st = (stopTimes.get(L.rep.get(key)) || []).slice().sort((a, b) => a.seq - b.seq)
-        .map((x) => stops.get(x.stop_id)).filter(Boolean).map((s) => [s.name, round(s.lat), round(s.lon)]);
+        .map((x) => ({ s: stops.get(x.stop_id), id: x.stop_id })).filter((x) => x.s).map(({ s, id }) => [s.name, round(s.lat), round(s.lon), id]); // [name, lat, lon, GTFS stop_id]
       const variant = { dir: +v.dir, headsign: (head ? head[0].split('|').slice(2).join('|') : '').replace(/^.*?->\s*/, ''), trips: v.trips, shape: pts, stops: st };
       // The same stops under another shape_id (e.g. a weekday and a weekend copy) count as one variant.
       const same = variants.find((x) => x.dir === variant.dir && x.stops.map((q) => q[0]).join('|') === st.map((q) => q[0]).join('|'));

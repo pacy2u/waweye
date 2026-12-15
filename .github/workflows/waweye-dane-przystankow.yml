@@ -1,0 +1,41 @@
+name: wawEye – dane przystanków (ZTM)
+
+# Downloads the city's dataset "Lokalizacja przystanków komunikacji miejskiej" into waweye/public/data/przystanki.json
+# (stop groups with poles and the lines serving each pole, taken from the route files) and commits the file to the branch
+# it runs on, only when it changed. The data is checked first (group and pole counts, example pole 5070/03, share of poles
+# with known lines); a failed check ends the job red and keeps the old file. Logic: waweye/scripts/przystanki.js (unit-tested).
+# Runs on demand only: the portal may refuse some cloud addresses ("Strona zablokowana"); the step then fails with that message
+# and the file can be made on a computer instead: node waweye/scripts/przystanki.js <saved answer of the dataset>.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: waweye-dane-przystankow-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  przystanki:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Pobranie danych przystanków
+        run: node waweye/scripts/przystanki.js | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          WARSAW_API_KEY: ${{ secrets.WARSAW_API_KEY }}
+      - name: Zapis warstwy przystanków w repozytorium
+        shell: bash
+        run: |
+          git add waweye/public/data/przystanki.json
+          if git diff --cached --quiet; then echo "Warstwa przystanków bez zmian." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Dane: przystanki komunikacji miejskiej (ZTM)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          echo "Zapisano zmienioną warstwę przystanków na gałęzi ${GITHUB_REF_NAME}." | tee -a "$GITHUB_STEP_SUMMARY"

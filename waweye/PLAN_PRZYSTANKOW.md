@@ -82,8 +82,8 @@ Ryzyka:
 | # | Zakres | Rozmiar | Warunek startu |
 |---|---|---|---|
 | 0 | **Weryfikacja zbiorów na próbce** (pola, klucz do GTFS, liczności, limity) | S – **częściowo zrobione 2026-12-15** (formaty i różnice względem dokumentacji, patrz „Wyniki fazy 0”); reszta (rozmiar, zgodność z GTFS, limity) w raporcie `scripts/przystanki.js` | próbka od właściciela (jest) |
-| 1 | Wspólny komponent panelu (D5), potem `scripts/przystanki.js`, `przystanki.json`, testy, workflow odświeżania, `stop_id` w trasach | M | faza 0 |
-| 2 | Przycisk i menu „Przystanki”, warstwa od zoomu 15, panel z liniami (bez odjazdów), klikalne przystanki na trasie, „następny przystanek” w panelu pojazdu | M | faza 1 |
+| 1 | `stop_id` w trasach, `scripts/przystanki.js`, `przystanki.json`, testy, workflow odświeżania. **Zrobione w kodzie 2026-12-15** (gałąź `funkcja/przystanki-faza-1-dane-i-stop-id`); `przystanki.json` powstaje przy pierwszym uruchomieniu skryptu z kluczem (nie da się z sesji Claude’a). Wspólny komponent panelu (D5) przeniesiony do fazy 2: klasa `.sheet` już wspólnie obsługuje zwijanie, brakuje wspólnego zamykania pozostałych paneli i wspólnego CSS pozycji, a to najtaniej zrobić razem z panelem przystanku | M | faza 0 |
+| 2 | Wspólne zamykanie paneli i wspólny CSS pozycji (reszta D5), przycisk i menu „Przystanki”, warstwa od zoomu 15, panel z liniami (bez odjazdów), klikalne przystanki na trasie, „następny przystanek” w panelu pojazdu | M | faza 1 |
 | 3 | „Najbliższe przystanki” (lokalizacja) i ulubione (`localStorage`) | S | faza 2 |
 | 4 | Odjazdy wg rozkładu: Worker, `/api/odjazdy`, lista w panelu | M | faza 0; kolejność względem 3 dowolna |
 | 5 | Pojazdy zbliżające się do przystanku: dopasowanie odjazdu do pojazdu po linii i **brygadzie** (`Brigade` z API pojazdów), uzupełnione rzutowaniem pozycji na kształt trasy (logika z `prognoza.js`); z tego też szacowane opóźnienie | M–L | fazy 2 i 4 |
