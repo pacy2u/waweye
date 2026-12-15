@@ -375,6 +375,7 @@ function findChromium() {
     });
     await step(`${label}: accessibility (axe): the WC panel`, () => a11y(page));
     await step(`${label}: WC search filters markers, WC button off hides markers and panel`, async () => {
+      await page.evaluate(() => window.__waweye.deselectWc()); // a selected toilet stays visible whatever the filter
       await page.fill('#search', 'skaryszewski'); await page.waitForTimeout(300);
       assert.equal(await page.locator('.wc').count(), 1);
       await page.fill('#search', ''); await page.waitForTimeout(300);
