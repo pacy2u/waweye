@@ -23,6 +23,16 @@ Znaczniki pewności: [Pewne] sprawdzone, [Prawdopodobne] silne przesłanki, [Zga
 - **Kontekst:** w nocy (ok. 01:30) tramwaje 9 i 1 stały poza swoimi trasami. Najpewniej to zjazdy do zajezdni albo postój z numerem ostatniej linii. GTFS nie opisuje zjazdów, więc aplikacja tego nie wie [Prawdopodobne].
 - **Propozycja:** wyróżnić pojazd daleko od trasy swojej linii (np. przygaszony znacznik i dopisek w panelu). Szacunek 2–4 h z testem. **Czeka na decyzję właściciela.**
 
+### 3a. Z audytu bezpieczeństwa (2026-12-12): dwa zadania odłożone przez właściciela
+
+Audyt (2 przebiegi, 8 ustaleń, wszystkie „low”) zamknięty w PR #114 i #115: `CRON_SECRET` wymagany (ustawiony w Vercelu), sonda `/api/sprawdz-gtfs` usunięta z produkcji, `cloudflare/wrangler-action` przypięta do SHA, `/api/trasa` sprawdza `linia` i `dzien` w meta. Zostało, **bez terminu i bez decyzji o starcie**:
+
+- **Przegląd `scripts/cloudflare-ops.js` i `scripts/vercel-ops.js` pod kątem sekretów w logach Actions.** Pytanie otwarte z raportu: czy któraś ścieżka wypisu (w tym komunikaty błędów z treścią odpowiedzi API) drukuje `PROXY_SECRET`, `WARSAW_API_KEY` albo `CLOUDFLARE_API_TOKEN`. Nie sprawdzone [Zgaduję: ryzyko małe, `vercel-ops.js` deklaruje, że nie drukuje wartości]. Szacunek 1 h.
+- **Rozdzielenie jobów w `.github/workflows/waweye-wdrozenie-workera.yml`:** `npm ci && npm test` działa w tym samym jobie co token Cloudflare. Tańszy pierwszy krok: `npm ci --ignore-scripts` (najpierw sprawdzić, czy `npm test` nie zależy od skryptów instalacyjnych). Pełna wersja: job testowy bez sekretów, wdrożenie ze świeżego checkoutu bez `node_modules`. Ryzyko tylko przy skompromitowanej zależności [Prawdopodobne]. Szacunek 1–2 h.
+- **Opcjonalnie:** reguła rate limit w Vercel Firewall (Settings → Firewall) dla `/api/*` oraz pamięć treści odpowiedzi `/api/trasa` w procesie. Poprawna linia z losowym parametrem (`?linia=175&x=…`) nadal omija cache CDN i trafia do Workera. Do decyzji, gdy ruch urośnie.
+- **Drobiazg:** `UPSTREAM_URL` i `UPSTREAM_SECRET` w środowisku Preview Vercela są typu `encrypted`/`plain`, a w Production `sensitive`; podglądy z PR-ów mają dostęp do tego samego Workera.
+- **Po wdrożeniu poprawek:** 2026-12-13 po 2:00 UTC (3:00 czasu warszawskiego) sprawdzić, że cron odświeżył trasy (`/api/trasa?meta=1`, pole `refreshed`).
+
 ### 3. Zaparkowane decyzje
 
 - **WCAG:** docelowy poziom zaparkowany przez właściciela. Testy axe w E2E blokują tylko błędy `serious` i `critical`, lista wyjątków jest pusta.

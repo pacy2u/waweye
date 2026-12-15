@@ -58,7 +58,7 @@ jobs:
           cat kv.md | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Wdrożenie (wrangler deploy)
         if: env.HAS_CF_TOKEN == 'true'
-        uses: cloudflare/wrangler-action@v4
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3 (the v4 tag as of 2026-12-12; Dependabot bumps the SHA)
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
