@@ -104,7 +104,7 @@ Cel: po kliknięciu pojazdu widać trasę linii i przystanki; z linku można wr�
 | Dane linii z długim cache (zbiory rozkładowe zmieniają się rzadko): endpoint przez Workera z cache na krawędzi na dobę, ewentualnie pliki JSON per linia generowane raz dziennie w Actions | bez bazy danych i w darmowych progach | M |
 | Trasa wybranej linii na mapie + przystanki na trasie | pierwotny wymóg produktu | M – **zrobione 2026-10-05** (gałąź `funkcja/trasa-wybranej-linii`): GTFS ZTM pobrany ręcznie, `scripts/trasy.js` → `public/data/trasy/`, kierunek z ruchu pojazdu |
 | **Automatyczne odświeżanie tras z GTFS ZTM** | rozkład w GTFS obejmuje ok. 10 dni, a zasady ZTM wymagają aktualności | M – **zrobione 2026-10-05** (gałąź `funkcja/automatyczne-odswiezanie-tras`): sonda pokazała, że GTFS odpowiada tylko z Europy (Vercel fra1, Worker w FRA), a z USA nie (Worker w ATL: 522); cron Vercel raz na dobę → Cloudflare KV przez Workera, aplikacja czyta `/api/trasa`, pliki w repo jako zapas |
-| Warstwa przystanków (od zoomu ~15) z panelem: nazwa, linie | punkt wyjścia do odjazdów w Fazie 2 | M |
+| Warstwa przystanków (od zoomu ~15) z panelem: nazwa, linie | punkt wyjścia do odjazdów w Fazie 2 | M – **zaplanowane 2026-12-15**: osobny przycisk „Przystanki” (jak „Strefy”), trzy zbiory miejskie, `stop_id` w trasach; szczegóły i fazy w [PLAN_PRZYSTANKOW.md](PLAN_PRZYSTANKOW.md); start po weryfikacji zbiorów na próbce |
 | Linki do stanu (`?linia=175`, `?pojazd=1-1234`) | udostępnianie („gdzie jest mój autobus”), zakładki | S |
 
 ### Faza 2 – Codzienny pasażer (grudzień 2026 – styczeń 2027)
@@ -115,7 +115,7 @@ Cel: aplikację da się zainstalować na telefonie i używać codziennie do spra
 | PWA: manifest, ikony, service worker dla powłoki aplikacji | instalacja na ekranie głównym, szybszy start | S |
 | Ulubione linie i przystanki (localStorage) + szybki filtr | codzienne użycie w jednym kliknięciu | S |
 | „Pokaż mnie” (geolokalizacja) + najbliższe przystanki | naturalny start na telefonie | S – lokalizacja zrobiona (przycisk jak w Google Maps, gałąź `feat/lokalizacja-uzytkownika-na-mapie`); najbliższe przystanki po warstwie przystanków z Fazy 1 |
-| Odjazdy z przystanku: rozkład + pojazdy na żywo zbliżające się do przystanku | odpowiedź na „kiedy przyjedzie” | L |
+| Odjazdy z przystanku: rozkład + pojazdy na żywo zbliżające się do przystanku | odpowiedź na „kiedy przyjedzie” | L – plan 2026-12-15 w [PLAN_PRZYSTANKOW.md](PLAN_PRZYSTANKOW.md): rozkład z miejskiego zbioru odjazdów (faza 4), pojazdy na żywo osobno (faza 5) |
 | Szacowanie opóźnienia pojazdu (dopasowanie linii i brygady do rozkładu) | najczęściej oczekiwana informacja | L |
 | Pozycje składów metra (szacowane z rozkładu, pokazywane razem z tramwajami) | prośba właściciela 2026-10-05; dziś mapa ma tylko linie i stacje | M – **zablokowane**: brak oficjalnego źródła pozycji i rozkładu metra (API pojazdów i GTFS ZTM go nie mają); bez społecznościowego GTFS |
 | Pociągi SKM, WKD, Koleje Mazowieckie na mapie (na żywo albo szacowane z rozkładu; same statyczne linie właściciel odrzucił 2026-10-05) | luka w obrazie komunikacji | M–L – **odłożone**: API pojazdów nie ma kolei; GTFS ZTM ma tylko SKM (pomijane w `scripts/trasy.js`); rozpoznanie i kierunki w [ANALIZA_DANYCH_KOLEJOWYCH.md](ANALIZA_DANYCH_KOLEJOWYCH.md) |
@@ -167,3 +167,4 @@ Decyzja: **bez analityki użytkowników**. Mierzymy wyłącznie technicznie – 
 | **Bez analityki** | Mierniki wyłącznie techniczne (sekcja 5). O priorytetach decydują rozmowy z użytkownikami i zgłoszenia, nie dane o użyciu. |
 | **Dodać `dane.um.warszawa.pl`** do środowiska sesji | Rozpoznanie oficjalnych zbiorów tras i przystanków (pierwsze zadanie Fazy 1) da się zrobić w sesji. Zmiana działa w nowych sesjach. |
 | Stary token **unieważniony** | Ryzyko zamknięte. |
+| **Przystanki: osobny przycisk** w kolumnie pod zoomem, jak „Strefy” (2026-12-15); wielostanowe chipy pojazdów odrzucone | Nowy przycisk i menu `#stops-btn`/`#smenu`; chipy Autobusy/Tramwaje/Metro bez zmian. Plan i fazy: [PLAN_PRZYSTANKOW.md](PLAN_PRZYSTANKOW.md). |
