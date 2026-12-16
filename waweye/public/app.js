@@ -911,6 +911,7 @@
     const g = stops.idx.byId.get(stops.selected), list = wawPrzystanki.poles(stops.idx, g);
     $('st-name').textContent = g.name;
     $('st-sub').textContent = `Zespół ${g.id} · ${list.length} ${plural(list.length, 'słupek', 'słupki', 'słupków')}`;
+    renderFavButton();
     const box = $('st-poles'); box.textContent = '';
     for (const p of list) {
       const row = document.createElement('div'), n = document.createElement('span'), body = document.createElement('div'), ls = document.createElement('div');
@@ -951,7 +952,57 @@
   }
   function showStopsMenu(show) {
     $('smenu').hidden = !show; $('stops-btn').setAttribute('aria-expanded', show);
-    if (show) showZoneMenu(false);
+    if (show) { showZoneMenu(false); renderFavourites(); }
+  }
+  // Favourites and the nearest stops: two short lists in the menu; a tap moves the map there and opens the stop's panel.
+  const FAV_KEY = 'waweye.ulubione';
+  const readFavourites = () => { try { return wawPrzystanki.parseFavourites(localStorage.getItem(FAV_KEY)); } catch { return []; } };
+  let favourites = readFavourites();
+  function renderFavButton() {
+    const on = favourites.includes(stops.selected), b = $('st-fav');
+    b.textContent = on ? '★ W ulubionych' : '☆ Dodaj do ulubionych'; b.setAttribute('aria-pressed', String(on));
+  }
+  function stopRow(g, info) {
+    const b = document.createElement('button'), name = document.createElement('span'), extra = document.createElement('span');
+    b.type = 'button'; b.className = 's-stop'; b.dataset.id = g.id; name.className = 's-stop-name'; name.textContent = g.name;
+    extra.className = 's-stop-info'; extra.textContent = info; b.append(name, extra); b.onclick = () => goToStop(g.id);
+    return b;
+  }
+  const linesInfo = (g) => g.lines.slice(0, 3).join(', ') + (g.lines.length > 3 ? '…' : '');
+  async function renderFavourites() {
+    const sec = $('s-fav');
+    if (!favourites.length) { sec.hidden = true; return; }
+    const idx = await loadStops();
+    const known = idx ? favourites.map((id) => idx.byId.get(id)).filter(Boolean) : []; // a stop gone from the data stays stored, unlisted
+    $('s-fav-list').replaceChildren(...known.map((g) => stopRow(g, linesInfo(g))));
+    sec.hidden = !known.length;
+  }
+  function goToStop(id) {
+    const g = stops.idx.byId.get(id);
+    showStopsMenu(false);
+    if (state.follow) { state.follow = false; $('follow').classList.remove('on'); }
+    if (me.centered) setCentered(false);
+    map.setView([g.y, g.x], Math.max(map.getZoom(), 17), { animate: false });
+    openStop(id);
+  }
+  // The position already on the map, or one fix from the browser (which also starts the blue dot); the map does not move.
+  function currentPosition() {
+    if (me.pos && !me.lost) return Promise.resolve(me.pos);
+    if (!navigator.geolocation) return Promise.reject(new Error('Ta przeglądarka nie udostępnia lokalizacji.'));
+    return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
+      (p) => { me.active = true; startWatch(); resolve(L.latLng(p.coords.latitude, p.coords.longitude)); },
+      (e) => reject(new Error(LOC_ERR[e.code] || LOC_ERR[2])), { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }));
+  }
+  async function showNearest() {
+    const box = $('s-near-list'), say = (text) => { const d = document.createElement('div'); d.className = 's-msg'; d.textContent = text; box.replaceChildren(d); };
+    say('Ustalam lokalizację…');
+    try {
+      const [pos, idx] = await Promise.all([currentPosition(), loadStops()]);
+      if (!idx) return say('Nie udało się pobrać listy przystanków.');
+      const near = wawPrzystanki.nearest(idx, pos.lat, pos.lng);
+      if (!near.length) return say('Brak przystanków w promieniu 1,5 km.');
+      box.replaceChildren(...near.map(({ group, metres }) => stopRow(group, `${wawPrzystanki.formatMetres(metres)} · ${linesInfo(group)}`)));
+    } catch (e) { say(e.message); }
   }
   function renderStopsControls() {
     $('s-on').checked = stops.on; $('stops-btn').classList.toggle('on', stops.on);
@@ -964,6 +1015,12 @@
   $('s-on').onchange = (e) => { stops.on = e.target.checked; saveStopsPrefs(); renderStopsControls(); drawStops(); };
   for (const r of document.querySelectorAll('input[name="s-scope"]')) r.onchange = (e) => { stops.scope = e.target.value; saveStopsPrefs(); drawStops(); };
   $('stclose').onclick = closeStop;
+  $('s-near').onclick = showNearest;
+  $('st-fav').onclick = () => {
+    favourites = wawPrzystanki.toggleFavourite(favourites, stops.selected);
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(favourites)); } catch {}
+    renderFavButton(); renderFavourites();
+  };
   renderStopsControls();
 
   // ---- Sport classes (dataset "Zajęcia sportowe"); one marker per place, counting the classes in the chosen days ----
