@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { compareLines, index, select, poles } = require('../public/przystanki');
+const { compareLines, index, select, poles, nearest, parseFavourites, toggleFavourite } = require('../public/przystanki');
 
 const data = { types: { 20: 'bus', 102: 'bus', 19: 'tram', '102A': 'bus' }, z: [
   { id: '5070', name: 'Rondo', y: 52.2, x: 21.0, p: [{ n: '01', y: 52.2, x: 21.0, l: ['20', '19'], g: [11] }, { n: '02', y: 52.2, x: 21.0, l: ['102A', '102'], g: [12, 13] }] },
@@ -43,4 +43,21 @@ test('poles: sorted lines with their type, unknown line counts as bus', () => {
   assert.deepEqual(poles(idx, idx.byId.get('5070'))[1], { n: '02', lines: [{ l: '102', type: 'bus' }, { l: '102A', type: 'bus' }] });
   assert.equal(poles(idx, idx.byId.get('5070'))[0].lines[0].type, 'tram');
   assert.equal(poles(idx, { p: [{ n: '01', l: ['X'] }] })[0].lines[0].type, 'bus');
+});
+
+test('nearest: by the closest pole, within the radius, without stops that have no line', () => {
+  const idx = index(JSON.parse(JSON.stringify(data)));
+  const near = nearest(idx, 52.2001, 21.0);
+  assert.deepEqual(near.map((x) => x.group.id), ['5070']);
+  assert.ok(near[0].metres > 5 && near[0].metres < 20, String(near[0].metres));
+  assert.deepEqual(nearest(idx, 52.2001, 21.0, { maxM: 20000 }).map((x) => x.group.id), ['5070', '1001']);
+  assert.equal(nearest(idx, 52.2001, 21.0, { maxM: 20000, limit: 1 }).length, 1);
+  assert.deepEqual(nearest(idx, 50, 19), []);
+});
+
+test('favourites: unreadable storage is an empty list; toggling adds and removes', () => {
+  for (const raw of [null, '', 'x{', '{"a":1}', '3']) assert.deepEqual(parseFavourites(raw), []);
+  assert.deepEqual(parseFavourites('["5070",5,"","5070","1001"]'), ['5070', '1001']);
+  assert.deepEqual(toggleFavourite(['5070'], '1001'), ['5070', '1001']);
+  assert.deepEqual(toggleFavourite(['5070', '1001'], '5070'), ['1001']);
 });

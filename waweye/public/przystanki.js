@@ -41,6 +41,25 @@
     return g.p.map((p) => ({ n: p.n, lines: [...p.l].sort(compareLines).map((l) => ({ l, type: idx.types[l] || 'bus' })) }));
   }
 
+  // The `limit` stops nearest to a point, within `maxM` metres (to the closest pole of the group), nearest first. Groups with
+  // no line in the timetable are left out: there is nothing to wait for there.
+  const NEAR_LIMIT = 5, NEAR_MAX_M = 1500;
+  function nearest(idx, lat, lon, { limit = NEAR_LIMIT, maxM = NEAR_MAX_M } = {}) {
+    const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110540, out = [];
+    for (const g of idx.byId.values()) {
+      if (!g.lines.length) continue;
+      const metres = Math.min(...g.p.map((p) => Math.hypot((p.x - lon) * kx, (p.y - lat) * ky)));
+      if (metres <= maxM) out.push({ group: g, metres });
+    }
+    return out.sort((a, b) => a.metres - b.metres).slice(0, limit);
+  }
+
+  // Favourite stops are group ids kept in localStorage; anything unreadable there is an empty list.
+  function parseFavourites(raw) {
+    try { const a = JSON.parse(raw); return Array.isArray(a) ? [...new Set(a.filter((x) => typeof x === 'string' && x))] : []; } catch { return []; }
+  }
+  const toggleFavourite = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+
   // Seconds since midnight in Warsaw (the timetable's clock, whatever the device's time zone is).
   function warsawSeconds(date) {
     const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date);
@@ -91,7 +110,7 @@
   // "800 m" (to 50 m), "1,2 km"; "przy przystanku" under 50 m.
   const formatMetres = (m) => (m < 50 ? 'przy przystanku' : m < 1000 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
 
-  const api = { normBrigade, departureKey, approaching, formatMetres, directionLabel, compareLines, index, select, poles, warsawSeconds, nextDepartures };
+  const api = { nearest, parseFavourites, toggleFavourite, normBrigade, departureKey, approaching, formatMetres, directionLabel, compareLines, index, select, poles, warsawSeconds, nextDepartures };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.wawPrzystanki = api;
 })(this);

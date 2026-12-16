@@ -110,6 +110,14 @@
       <label><input type="radio" name="s-scope" value="all">Wszystkie</label>
     </fieldset>
     <div class="z-note">Przystanki widać od przybliżenia 15. Wszystkie = autobusy i tramwaje według przycisków u góry.</div>
+    <div class="s-sec">
+      <button type="button" id="s-near" class="s-btn">Najbliższe przystanki</button>
+      <div id="s-near-list" aria-live="polite"></div>
+    </div>
+    <div class="s-sec" id="s-fav" hidden>
+      <div class="s-head">Ulubione</div>
+      <div id="s-fav-list"></div>
+    </div>
   </div>
 </div>
 
@@ -216,6 +224,7 @@
     <div class="st-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="10.8" y="9" width="2.4" height="13" rx="1" fill="currentColor"/><rect x="5" y="2.5" width="14" height="8" rx="2" fill="currentColor"/><rect x="7.6" y="5" width="8.8" height="3" rx=".8" fill="#fff"/></svg></div>
     <div class="meta"><div id="st-name" class="p-name"></div><div id="st-sub" class="p-addr"></div></div>
   </div>
+  <button type="button" id="st-fav" class="s-btn st-fav" aria-pressed="false">☆ Dodaj do ulubionych</button>
   <div id="st-poles" class="st-poles"></div>
   <p class="z-foot">Lokalizacje przystanków i numery słupków: ZTM Warszawa (dane miasta, CC BY). Linie i odjazdy wynikają z rozkładu jazdy, nie z objazdów ani opóźnień na dziś.</p>
 </aside>

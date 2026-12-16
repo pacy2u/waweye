@@ -548,6 +548,43 @@ function findChromium() {
       await page.fill('#search', '');
     });
 
+    await step(`${label}: favourite stops are remembered and nearest stops follow the location`, async () => {
+      await page.fill('#search', '');
+      const id = await page.evaluate(async () => { const { map, stops, openStop } = window.__waweye; map.setView([52.2351, 21.0079], 15, { animate: false });
+        const first = [...stops.idx.byId.values()].find((g) => g.lines.length); await openStop(first.id); return first.id; });
+      assert.equal(await page.getAttribute('#st-fav', 'aria-pressed'), 'false');
+      await page.click('#st-fav');
+      assert.equal(await page.getAttribute('#st-fav', 'aria-pressed'), 'true');
+      assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('waweye.ulubione'))), [id]);
+      await page.click('#stclose');
+      await page.evaluate(() => { window.__waweye.map.setView([52.3, 21.1], 12, { animate: false }); });
+      await page.click('#stops-btn'); await page.click(`#s-fav-list .s-stop[data-id="${id}"]`);
+      await page.waitForFunction((want) => window.__waweye.stops.selected === want, id);
+      assert.ok(await page.isHidden('#smenu'), 'picking a stop closes the menu');
+      assert.ok(await page.evaluate(() => window.__waweye.map.getZoom() >= 17));
+      await page.click('#st-fav'); await page.click('#stclose');
+      await page.click('#stops-btn'); assert.ok(await page.isHidden('#s-fav'), 'no favourites, no list'); await page.keyboard.press('Escape');
+      const at = await page.evaluate((want) => { const g = window.__waweye.stops.idx.byId.get(want); return { latitude: g.y, longitude: g.x }; }, id);
+      await ctx.grantPermissions(['geolocation']); await ctx.setGeolocation(at);
+      await page.evaluate(() => { const { me, map } = window.__waweye; me.pos = null; map.setView([52.3, 21.1], 12, { animate: false }); });
+      await page.click('#stops-btn'); await page.click('#s-near'); await page.waitForSelector('#s-near-list .s-stop');
+      const rows = await page.locator('#s-near-list .s-stop').count();
+      assert.ok(rows >= 1 && rows <= 5, 'rows: ' + rows);
+      assert.match(await page.textContent('#s-near-list .s-stop >> nth=0'), /przy przystanku/);
+      assert.equal(await page.evaluate(() => window.__waweye.map.getZoom()), 12, 'listing does not move the map');
+      await a11y(page);
+      await page.screenshot({ path: `${SHOTS}/waweye-${label}-najblizsze.png` });
+      await page.click('#s-near-list .s-stop >> nth=0'); await page.waitForFunction(() => window.__waweye.stops.selected != null);
+      await page.click('#stclose');
+      await page.evaluate(() => { localStorage.removeItem('waweye.ulubione'); });
+    });
+
+    await step(`${label}: the selected vehicle label is readable (charcoal on orange)`, async () => {
+      const c = await page.evaluate(() => { const d = document.createElement('div'); d.className = 'lbl sel'; document.body.append(d);
+        const s = getComputedStyle(d), out = [s.color, s.backgroundColor]; d.remove(); return out; });
+      assert.deepEqual(c, ['rgb(36, 36, 40)', 'rgb(252, 76, 2)']);
+    });
+
     await step(`${label}: metro M1/M2 comes with the trams, stations open a panel, own chip hides it`, async () => {
       const M = () => page.evaluate(() => { const { map, metro } = window.__waweye; let lines = [], prefs = null;
         map.eachLayer((l) => { if (l instanceof L.Polyline && !(l instanceof L.Polygon) && !l.options.interactive && /Metro/.test(l.options.attribution || '')) lines.push(l.options.color); });

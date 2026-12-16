@@ -113,8 +113,8 @@ Cel: aplikację da się zainstalować na telefonie i używać codziennie do spra
 | Zadanie | Dlaczego | Rozmiar |
 |---|---|---|
 | PWA: manifest, ikony, service worker dla powłoki aplikacji | instalacja na ekranie głównym, szybszy start | S |
-| Ulubione linie i przystanki (localStorage) + szybki filtr | codzienne użycie w jednym kliknięciu | S |
-| „Pokaż mnie” (geolokalizacja) + najbliższe przystanki | naturalny start na telefonie | S – lokalizacja zrobiona (przycisk jak w Google Maps, gałąź `feat/lokalizacja-uzytkownika-na-mapie`); najbliższe przystanki po warstwie przystanków z Fazy 1 |
+| Ulubione linie i przystanki (localStorage) + szybki filtr | codzienne użycie w jednym kliknięciu | S – **ulubione przystanki zrobione 2026-12-16**; ulubione linie i szybki filtr jeszcze nie |
+| „Pokaż mnie” (geolokalizacja) + najbliższe przystanki | naturalny start na telefonie | S – lokalizacja zrobiona (przycisk jak w Google Maps, gałąź `feat/lokalizacja-uzytkownika-na-mapie`); najbliższe przystanki **zrobione 2026-12-16** |
 | Odjazdy z przystanku: rozkład + pojazdy na żywo zbliżające się do przystanku | odpowiedź na „kiedy przyjedzie” | L – **rozkład zrobiony w kodzie 2026-12-15** (przycisk „Odjazdy” przy słupku, `/api/odjazdy`; wdrożenie Workera potrzebne, żeby działało na produkcji); pojazdy na żywo zbliżające się do słupka (faza 5): pierwsza wersja w kodzie 2026-12-15, bez szacowania opóźnienia; plan 2026-12-15 w [PLAN_PRZYSTANKOW.md](PLAN_PRZYSTANKOW.md): rozkład z miejskiego zbioru odjazdów (faza 4), pojazdy na żywo osobno (faza 5) |
 | Szacowanie opóźnienia pojazdu (dopasowanie linii i brygady do rozkładu) | najczęściej oczekiwana informacja | L |
 | Pozycje składów metra (szacowane z rozkładu, pokazywane razem z tramwajami) | prośba właściciela 2026-10-05; dziś mapa ma tylko linie i stacje | M – **zablokowane**: brak oficjalnego źródła pozycji i rozkładu metra (API pojazdów i GTFS ZTM go nie mają); bez społecznościowego GTFS |
