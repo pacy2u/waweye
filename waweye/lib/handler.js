@@ -96,6 +96,40 @@ async function toiletsHandler(req, res, { env = process.env, fetchImpl = fetch }
   }
 }
 
+// GET /api/przystanki?lat=52.2557&lon=21.0493[&limit=5][&maxM=1500]: the stop groups nearest to a point, from the stops file
+// that ships with the app (public/data/przystanki.json, refreshed by the workflow "dane przystanków"). Made for clients that
+// cannot load the whole 700 KB file, such as the iPhone widget. The point is rounded to ~10 m, so answers cache well.
+const NEAR_MAX_LIMIT = 10, NEAR_MAX_RADIUS = 5000;
+let stopsIndex = null;
+const loadStops = () => {
+  if (!stopsIndex) { const data = require('../public/data/przystanki.json'); stopsIndex = { data, idx: require('../public/przystanki').index(data) }; }
+  return stopsIndex;
+};
+function nearStopsHandler(req, res, { stops = loadStops } = {}) {
+  if (rejectUnlessRead(req, res)) return;
+  const url = new URL(req.url, 'http://x'), q = (k) => url.searchParams.get(k);
+  const lat = Number(q('lat')), lon = Number(q('lon')), limit = q('limit') === null ? 5 : Number(q('limit')), maxM = q('maxM') === null ? 1500 : Number(q('maxM'));
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  const bad = !q('lat') || !q('lon') || !Number.isFinite(lat) || !Number.isFinite(lon) || lat < 51.9 || lat > 52.6 || lon < 20.5 || lon > 21.6
+    || !Number.isInteger(limit) || limit < 1 || limit > NEAR_MAX_LIMIT || !Number.isFinite(maxM) || maxM < 50 || maxM > NEAR_MAX_RADIUS;
+  if (bad) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.statusCode = 400;
+    return res.end(JSON.stringify({ error: `podaj lat i lon w Warszawie, np. ?lat=52.2557&lon=21.0493; limit 1–${NEAR_MAX_LIMIT}, maxM 50–${NEAR_MAX_RADIUS}` }));
+  }
+  const { data, idx } = stops(), round = (v) => Math.round(v * 1e4) / 1e4, at = { lat: round(lat), lon: round(lon) };
+  const { nearest } = require('../public/przystanki');
+  const kx = 111320 * Math.cos((at.lat * Math.PI) / 180), ky = 110540, dist = (p) => Math.round(Math.hypot((p.x - at.lon) * kx, (p.y - at.lat) * ky));
+  const found = nearest(idx, at.lat, at.lon, { limit, maxM }).map(({ group: g, metres }) => ({
+    id: g.id, name: g.name, metres: Math.round(metres), lat: g.y, lon: g.x, lines: g.lines,
+    poles: g.p.filter((p) => p.l.length).map((p) => ({ n: p.n, lat: p.y, lon: p.x, metres: dist(p), lines: p.l })).sort((a, b) => a.metres - b.metres),
+  }));
+  // The stops file changes only with a deploy, so a day is safe; the point is part of the URL.
+  res.setHeader('Cache-Control', 's-maxage=86400, stale-while-revalidate=604800');
+  res.statusCode = 200;
+  res.end(JSON.stringify({ generated: data.meta && data.meta.generated, at, stops: found }));
+}
+
 // GET /api/odjazdy?zespol=5070&slupek=03: the timetable of one stop pole (all lines, the whole day, by time). The city data is
 // refreshed daily, so the CDN may keep it for half an hour; the app picks the departures after "now" itself.
 async function departuresHandler(req, res, { env = process.env, fetchImpl = fetch } = {}) {
@@ -416,4 +450,4 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
   }
 }
 
-module.exports = { departuresHandler, routeHandler, routesRefreshHandler, resetRouteState, gtfsProbeHandler, fleetHandler, vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, sportHandler, eventsHandler };
+module.exports = { nearStopsHandler, departuresHandler,routeHandler, routesRefreshHandler, resetRouteState, gtfsProbeHandler, fleetHandler, vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, sportHandler, eventsHandler };
