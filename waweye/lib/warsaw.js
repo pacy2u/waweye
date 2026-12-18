@@ -270,19 +270,32 @@ function normalizeStopDepartures(line, raw) {
 }
 // All departures from the pole, by time, plus the lines and how many lines could not be read (a partial answer is still shown;
 // no line readable at all is an error).
-async function fetchStopDepartures({ zespol, slupek, apiKey, fetchImpl = fetch, upstream }) {
+// knownLines: the pole's lines from the stops file (GTFS). Their departures are asked for at once, alongside the city's list of
+// lines, instead of after it: one round trip to the city instead of two. Lines the city lists on top are fetched when its list
+// comes; known lines the city does not list are dropped. If the city's list fails, the known lines stand in for it.
+async function fetchStopDepartures({ zespol, slupek, apiKey, fetchImpl = fetch, upstream, knownLines = [] }) {
   if (!apiKey && !upstream) throw new Error('Missing WARSAW_API_KEY');
   const where = `zespol=${encodeURIComponent(zespol)}&slupek=${encodeURIComponent(slupek)}`, body = { busstopId: zespol, busstopNr: slupek };
-  const lines = normalizeStopLines(await requestList({ endpoint: STOP_LINES_ENDPOINT, jsonBody: body, relayQuery: `resource=slupek-linie&${where}`,
-    extract: extractRows, apiKey, fetchImpl, upstream }));
+  const departuresOf = (line) => requestList({ endpoint: STOP_DEPARTURES_ENDPOINT, jsonBody: { ...body, line },
+    relayQuery: `resource=slupek-odjazdy&${where}&linia=${encodeURIComponent(line)}`, extract: extractRows, apiKey, fetchImpl, upstream });
+  const known = [...new Set(knownLines.filter((l) => LINE_RE.test(l)))].slice(0, MAX_STOP_LINES);
+  const early = new Map(known.map((l) => [l, departuresOf(l)]));
+  for (const p of early.values()) p.catch(() => {}); // settled below; no unhandled rejection meanwhile
+  let lines, linesFrom = 'miasto';
+  try {
+    lines = normalizeStopLines(await requestList({ endpoint: STOP_LINES_ENDPOINT, jsonBody: body, relayQuery: `resource=slupek-linie&${where}`,
+      extract: extractRows, apiKey, fetchImpl, upstream }));
+  } catch (e) {
+    if (!known.length) throw e;
+    lines = known; linesFrom = 'rozkład GTFS';
+  }
   if (lines.length > MAX_STOP_LINES) throw new Error(`Too many lines on the pole (${lines.length})`);
-  const results = await Promise.allSettled(lines.map((line) => requestList({ endpoint: STOP_DEPARTURES_ENDPOINT, jsonBody: { ...body, line },
-    relayQuery: `resource=slupek-odjazdy&${where}&linia=${encodeURIComponent(line)}`, extract: extractRows, apiKey, fetchImpl, upstream })));
+  const results = await Promise.allSettled(lines.map((line) => early.get(line) || departuresOf(line)));
   const failed = results.filter((r) => r.status === 'rejected');
   if (failed.length && failed.length === results.length) throw failed[0].reason;
   const departures = results.flatMap((r, i) => (r.status === 'fulfilled' ? normalizeStopDepartures(lines[i], r.value) : []))
     .sort((a, b) => a.sec - b.sec || a.line.localeCompare(b.line, 'pl', { numeric: true }));
-  return { lines, departures, failed: failed.length };
+  return { lines, departures, failed: failed.length, ...(linesFrom !== 'miasto' && { linesFrom }) };
 }
 
 

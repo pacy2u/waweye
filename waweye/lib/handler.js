@@ -132,7 +132,22 @@ function nearStopsHandler(req, res, { stops = loadStops } = {}) {
 
 // GET /api/odjazdy?zespol=5070&slupek=03: the timetable of one stop pole (all lines, the whole day, by time). The city data is
 // refreshed daily, so the CDN may keep it for half an hour; the app picks the departures after "now" itself.
-async function departuresHandler(req, res, { env = process.env, fetchImpl = fetch } = {}) {
+// The pole's lines in the stops file, so their departures can be asked for straight away (lib/warsaw.js fetchStopDepartures).
+// The file is already bundled for /api/przystanki; a missing or unreadable one just means no head start.
+function poleLines(zespol, slupek, stops = loadStops) {
+  try { const g = stops().idx.byId.get(zespol), p = g && g.p.find((x) => x.n === slupek); return p ? p.l : []; } catch { return []; }
+}
+// Seconds from `at` to the next `hour`:00 in Warsaw, at least 30 min (so a reply made just before that hour is still kept a while).
+const DEPARTURES_UNTIL_HOUR = 3;
+function secondsUntilWarsawHour(hour, at = Date.now()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  const nowSec = +p.hour * 3600 + +p.minute * 60 + +p.second;
+  let left = hour * 3600 - nowSec;
+  if (left <= 0) left += 86400;
+  return Math.max(1800, left);
+}
+async function departuresHandler(req, res, { env = process.env, fetchImpl = fetch, now = Date.now, poleLines: linesOf = poleLines } = {}) {
   if (rejectUnlessRead(req, res)) return;
   const url = new URL(req.url, 'http://x');
   const zespol = url.searchParams.get('zespol') || '', slupek = url.searchParams.get('slupek') || '';
@@ -150,12 +165,15 @@ async function departuresHandler(req, res, { env = process.env, fetchImpl = fetc
       result = { lines, departures: lines.flatMap((l) => normalizeStopDepartures(l, mockStopDepartures(l))).sort((a, b) => a.sec - b.sec), failed: 0 };
     } else {
       result = await fetchStopDepartures({
-        zespol, slupek, apiKey: env.WARSAW_API_KEY, fetchImpl,
+        zespol, slupek, knownLines: linesOf(zespol, slupek), apiKey: env.WARSAW_API_KEY, fetchImpl,
         upstream: env.UPSTREAM_URL ? { url: env.UPSTREAM_URL, secret: env.UPSTREAM_SECRET || '' } : undefined,
       });
     }
-    // A partial answer (some line failed) is not kept by the CDN, so the next request tries the missing lines again.
-    res.setHeader('Cache-Control', result.failed ? 'no-store' : 's-maxage=1800, stale-while-revalidate=21600');
+    // A partial answer (some line failed) is not kept by the CDN, so the next request tries the missing lines again. A whole one
+    // is the day's timetable: the CDN keeps it until the city's next daily update (UNTIL_HOUR in Warsaw, at least 30 min), and
+    // may serve it stale for 6 h more while it refreshes in the background, or when the city fails.
+    res.setHeader('Cache-Control', result.failed || result.linesFrom ? 'no-store'
+      : `s-maxage=${secondsUntilWarsawHour(DEPARTURES_UNTIL_HOUR, now())}, stale-while-revalidate=21600, stale-if-error=86400`);
     res.statusCode = 200;
     res.end(JSON.stringify({ updated: Date.now(), source, zespol, slupek, ...result }));
   } catch (e) {
@@ -450,4 +468,4 @@ async function routesRefreshHandler(req, res, { env = process.env, fetchImpl = f
   }
 }
 
-module.exports = { nearStopsHandler, departuresHandler,routeHandler, routesRefreshHandler, resetRouteState, gtfsProbeHandler, fleetHandler, vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, sportHandler, eventsHandler };
+module.exports = { secondsUntilWarsawHour, poleLines, nearStopsHandler, departuresHandler,routeHandler, routesRefreshHandler, resetRouteState, gtfsProbeHandler, fleetHandler, vehiclesHandler, parkingHandler, toiletsHandler, incidentsHandler, sportHandler, eventsHandler };
