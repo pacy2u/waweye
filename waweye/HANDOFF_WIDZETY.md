@@ -7,8 +7,8 @@ Powstała w czacie Claude (aplikacja mobilna), w którym zbudowano dwa widżety 
 
 | Widżet | Co pokazuje | Źródło danych | Artefakt w Claude | Kod w repo |
 | --- | --- | --- | --- | --- |
-| **wawEye status** | Ile z 6 części aplikacji odpowiada, czasy odpowiedzi, części niedziałające | GET na `waweye.vercel.app` (6 adresów) | https://claude.ai/artifact/BsgzHt2uHmmyZf9ZfJ12dP | `widgety/status/` (wersja 1797609555-f3d4) |
-| **Odjazdy wawEye** | Najbliższe przystanki i odjazdy z wybranego, w stylu lotniskowej tablicy odlotów | `/api/przystanki` (nowe, PR #137) i `/api/odjazdy` | https://claude.ai/artifact/UJhAfki4egRsLvioBSo9Nm | `widgety/odjazdy/` (wersja 1797611651-b36a) |
+| **wawEye status** | Ile z 6 części aplikacji odpowiada, czasy odpowiedzi, części niedziałające | GET na `waweye.vercel.app` (6 adresów) | https://claude.ai/artifact/BsgzHt2uHmmyZf9ZfJ12dP | `widgety/status/` (wersja 1797613825-11ae) |
+| **Odjazdy wawEye** | Najbliższe przystanki i odjazdy z wybranego, w stylu lotniskowej tablicy odlotów | `/api/przystanki` (nowe, PR #137) i `/api/odjazdy` | https://claude.ai/artifact/UJhAfki4egRsLvioBSo9Nm | `widgety/odjazdy/` (wersja 1797613824-9d28) |
 
 Linki do artefaktów działają tylko dla właściciela (Andrzej). Kod w `widgety/` to kopia wersji z artefaktów z chwili przekazania;
 źródłem prawdy dla telefonu jest artefakt, nie repozytorium. Katalog `widgety/` jest wyłączony z ESLint i z wdrożenia na Vercel.
@@ -91,6 +91,9 @@ Linki do artefaktów działają tylko dla właściciela (Andrzej). Kod w `widget
   przez klawisze przystanków (`pick`/`next` wołają teraz tylko `widget.board()`, bez `location.current`). Mały i średni działają.
   Elementy, które mają tylko duże rozmiary: odliczanie na żywo `Text({date, style: "timer"})`, trzy przyciski przystanków z `border`, przycisk odświeżania.
   Andrzej przerwał dalsze próby; zalecenie: używać średniego.
+
+- **18:10 — linki:** ikona i tytuł „Odjazdy” oraz tytuł z licznikiem w „wawEye status” otwierają https://waweye.vercel.app/ (`Link(APP, …)`, cel min. 32 pt).
+  Przewijana nazwa przystanku i mrugający dwukropek są niemożliwe w WidgetKit (brak ciągłej animacji); Andrzej zdecydował nic nie zmieniać.
 
 ## Otwarte sprawy
 

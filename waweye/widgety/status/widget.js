@@ -1,5 +1,5 @@
 // wawEye on Vercel: how many of its parts answer, the response time of each check as a slope, and the parts that are down or slow. Flat plum, white ink.
-const BASE = "https://waweye.vercel.app";
+const BASE = "https://waweye.vercel.app", APP = BASE + "/";
 const EVERY = 30, WAIT = 15000, SLOW = 5000, KEEP = 24;
 // The parts that answer fast enough for a widget. Each is a GET that only reads.
 const PARTS = [
@@ -41,7 +41,7 @@ const system = ({ ground = { light: "#FFFFFF", dark: "#1F1F1F" }, well = { light
   const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: ink, lineLimit: 1, ...o }), pill = (label, color, { icon, font = 15, ...o }) => HStack({ spacing: 6, clip: "capsule", ...o }, icon ? Icon(icon, { font: 17, weight: "semibold", color }) : null, t(label, font, "semibold", { color, padding: { trailing: icon ? 4 : 0 } }));
   return { ground, well, ink, gray, accent, muted, t, second: (s, font = 15, o = {}) => t(s, font, "regular", { color: gray, ...o }),
     round: (icon, label, action, args, o = {}) => Button({ action, args }, Icon(icon, { label, font: 17, color: gray, width: 32, height: 32, ...o })),
-    hero: (label, value, font = 34, o = {}) => VStack({ align: "leading", spacing: 2 }, t(label, 15, "regular", { color: gray }), t(value, font, "bold", { contentTransition: "numericText", accentable: true, ...o })),
+    hero: (label, value, font = 34, o = {}) => Link(APP, VStack({ align: "leading", spacing: 2 }, t(label, 15, "regular", { color: gray }), t(value, font, "bold", { contentTransition: "numericText", accentable: true, ...o }))),
     pair: (title, line, font = 15, o = {}) => VStack({ align: "leading", spacing: font > 13 ? 6 : 4, maxWidth: "infinity", frameAlign: "leading" }, t(title, font, "semibold", o), line ? t(line, font, "regular", { color: gray, ...o }) : null),
     root: { containerBackground: { linear: [ground, ground] }, tint: accent, color: ink, lineGap: 3, padding: 4, ...FULL } }; };
 const P = (light, dark) => ({ light, dark });
@@ -103,7 +103,7 @@ widget = {
     if (f === "small") { const page = (...kids) => VStack({ align: "leading", spacing: 2, height: 54, ...WIDE, frameAlign: "topLeading" }, kids);
       const part = r => page(t(r.name, 13, "semibold"), t(lineOf(r), 13, "regular", { color: r.state === "up" ? gray : RISK, lineLimit: 2, lineGap: 0 }));
       return ZStack({ ...root, align: "bottomLeading" }, slope(hist, W - 26, H - 104), VStack({ padding: { horizontal: 20, top: 13, bottom: H - 99 }, ...FULL },
-        List({ id: "parts", spacing: 0 }, Header({ height: 32 }, second("wawEye", 15, LEFT)),
+        List({ id: "parts", spacing: 0 }, Header({ height: 32 }, Link(APP, HStack({ height: 32, ...LEFT }, second("wawEye", 15)))),
           page(t(count, 28, "bold", { minScale: 0.8, contentTransition: "numericText", accentable: true, margin: { top: -4 } }), late ? meta(13) : HStack({ spacing: 4 }, status(13), mark(17))), rows.map(part)))); }
 
     if (f === "medium") return ZStack({ ...root, align: "bottomLeading" }, slope(hist, 122, H - 100),
