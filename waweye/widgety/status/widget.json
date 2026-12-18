@@ -1,0 +1,27 @@
+{"skill": "ac03dee0.b758a2a7", 
+ "harness": "1.1",
+ "name": "wawEye status",
+ "prompt": "Status of my wawEye app hosted on Vercel (waweye.vercel.app), with no connector: which parts answer, which are down or slow. Keep the look and layout of the Sprint status example.",
+ "look": {
+  "level": 2,
+  "style": "Uptime as a slope",
+  "idea": "Whether wawEye is up and which part is not",
+  "hero": "The parts up under the app's name, the response time of the last checks as a slope to a flag",
+  "archetype": "chart",
+  "palette": "flat plum, white ink, a pink slope, apricot for parts down or slow, a darker foot; deeper in dark mode",
+  "type": "default, bold number, semibold titles"
+ },
+ "hosts": [
+  "waweye.vercel.app"
+ ],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "updates": [
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 30
+  }
+ ]
+}
