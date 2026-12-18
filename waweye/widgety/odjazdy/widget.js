@@ -1,6 +1,6 @@
 // wawEye departures on an airport departures board: charcoal panel, black panels, a low-resolution LED dot matrix, a yellow tile.
 // The nearest stops come from wawEye's /api/przystanki, the departures (by the timetable) from /api/odjazdy.
-const BASE = "https://waweye.vercel.app", EVERY = 15, WAIT = 8000, NEAR = 4, KEEP = 12, MIN = 60000;
+const BASE = "https://waweye.vercel.app", APP = "https://waweye.vercel.app/", EVERY = 15, WAIT = 8000, NEAR = 4, KEEP = 12, MIN = 60000;
 // Outside Warsaw, or with no stop within 1.5 km: the favourite stop, Korsaka.
 const FAV = { id: "1033", name: "Korsaka", m: null, poles: ["01", "02"] };
 const inCity = p => p.latitude >= 51.95 && p.latitude <= 52.55 && p.longitude >= 20.6 && p.longitude <= 21.5;
@@ -114,7 +114,8 @@ widget = {
     const root = { containerBackground: { linear: [GROUND, GROUND] }, tint: LED, color: LED, lineGap: 3, ...FULL };
     // The title line: the yellow tile and ODJAZDY in yellow dots (or the stop's name in words, in small); then what stands at its end.
     const word = led("ODJAZDY", 7, f === "medium" ? 2.4 : 2.2, { color: YELLOW, off: YOFF, label: "Odjazdy", box: { background: "clear" } });
-    const title = (lead, ...right) => HStack({ spacing: 10, height: 32, ...WIDE }, badge(), lead, Spacer({ minLength: 4 }), ...right);
+    // The tile and the title open wawEye.
+    const title = (lead, ...right) => HStack({ spacing: 10, height: 32, ...WIDE }, Link(APP, HStack({ spacing: 10, height: 32 }, badge(), lead)), Spacer({ minLength: 4 }), ...right);
     // "170 za 11:08": the next departure, counted live by iOS under an hour.
     const soon = next && next.at - now < 60 * MIN ? HStack({ spacing: 6 }, head(next.line + " za", { fixedSize: true }),
       Text({ date: next.at, style: "timer" }, { font: 15, weight: "bold", design: "monospaced", color: LED, monospacedDigit: true, lineLimit: 1, width: 56, textAlign: "trailing", frameAlign: "trailing" })) : null;
