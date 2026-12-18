@@ -1,14 +1,14 @@
 # Widżety wawEye na iPhone'a: historia i przekazanie
 
-Stan na 18 grudnia 2026, 16:05 (czas warszawski). Notatka dla sesji Claude Code nad repozytorium `pacy2u/waweye`.
+Stan na 18 grudnia 2026, 17:45 (czas warszawski); pierwsza wersja notatki 16:05. Notatka dla sesji Claude Code nad repozytorium `pacy2u/waweye`.
 Powstała w czacie Claude (aplikacja mobilna), w którym zbudowano dwa widżety ekranu głównego i ekranu blokady oraz API `/api/przystanki`.
 
 ## W skrócie
 
 | Widżet | Co pokazuje | Źródło danych | Artefakt w Claude | Kod w repo |
 | --- | --- | --- | --- | --- |
-| **wawEye status** | Ile z 6 części aplikacji odpowiada, czasy odpowiedzi, części niedziałające | GET na `waweye.vercel.app` (6 adresów) | https://claude.ai/artifact/BsgzHt2uHmmyZf9ZfJ12dP | `widgety/status/` |
-| **Odjazdy wawEye** | Najbliższe przystanki i odjazdy z wybranego, w stylu lotniskowej tablicy odlotów | `/api/przystanki` (nowe, PR #137) i `/api/odjazdy` | https://claude.ai/artifact/UJhAfki4egRsLvioBSo9Nm | `widgety/odjazdy/` |
+| **wawEye status** | Ile z 6 części aplikacji odpowiada, czasy odpowiedzi, części niedziałające | GET na `waweye.vercel.app` (6 adresów) | https://claude.ai/artifact/BsgzHt2uHmmyZf9ZfJ12dP | `widgety/status/` (wersja 1797609555-f3d4) |
+| **Odjazdy wawEye** | Najbliższe przystanki i odjazdy z wybranego, w stylu lotniskowej tablicy odlotów | `/api/przystanki` (nowe, PR #137) i `/api/odjazdy` | https://claude.ai/artifact/UJhAfki4egRsLvioBSo9Nm | `widgety/odjazdy/` (wersja 1797611651-b36a) |
 
 Linki do artefaktów działają tylko dla właściciela (Andrzej). Kod w `widgety/` to kopia wersji z artefaktów z chwili przekazania;
 źródłem prawdy dla telefonu jest artefakt, nie repozytorium. Katalog `widgety/` jest wyłączony z ESLint i z wdrożenia na Vercel.
@@ -34,7 +34,7 @@ Linki do artefaktów działają tylko dla właściciela (Andrzej). Kod w `widget
 - Konektor Vercel nie był podłączony; Andrzej wybrał wersję **bez konektora**. Adres i części aplikacji wzięte z artefaktów „Komunikat prasowy wawEye”
   i „Stan systemu wawEye” (dashboard ze zbiorem `komponenty`).
 - Widżet odpytuje równolegle: `/`, `/api/vehicles`, `/api/parking`, `/api/incidents`, `/api/wydarzenia`, `/api/trasa?meta=1`.
-  Limit 8 s na adres; powyżej 5 s = „Slow”, błąd HTTP lub brak odpowiedzi = „Down”, lista pusta = „No data”.
+  Limit 8 s na adres (od 17:00: 15 s, żeby pokazać prawdziwy czas); powyżej 5 s = „Slow”, błąd HTTP lub brak odpowiedzi = „Down”, lista pusta = „No data”.
 - Pominięte (w migawce z 16.12 odpowiadały ~20 s): `/api/sport`, `/api/toalety`, `/api/odjazdy`, `/api/fleet`.
   **Ryzyko:** `/api/vehicles` odpowiadało wtedy ~21 s, więc w widżecie może często być „Slow”.
 - Wygląd zachowany z przykładu: śliwkowe tło, różowe zbocze = mediana czasu odpowiedzi z ostatnich 24 kontroli, morelowy kolor dla problemów.
@@ -73,11 +73,30 @@ Linki do artefaktów działają tylko dla właściciela (Andrzej). Kod w `widget
   Bardzo duży: dodatkowo „Najbliższy kurs linii”. iPad (extraWide): dwie kolumny. Ekran blokady: linia i godzina.
 - Odjazdy są **z rozkładu, nie na żywo** (bez dopasowania pojazdów z `/api/vehicles`, bo za wolne dla widżetu).
 
+### 5. „Odjazdy wawEye”, wersja LED (ok. 16:30–17:00)
+
+- Prośba: graficznie odwzorować tablicę z pikselami jak na zdjęciu. Po mockupie: „nie widzę efektu macierzy LED o obniżonej rozdzielczości”.
+- Wersja 3: własna czcionka 5×7 (`GLYPHS`: cyfry, A–Z, polskie litery), każde pole to węzeł `Dots` (kropki zapalone `#F2DE45`, zgaszone `#2E2C1C`),
+  tytuł „ODJAZDY” żółtymi kropkami. Mały i średni: czas, linia i kierunek (14 znaków) w kropkach.
+
+### 6. Poprawki po testach na telefonie (ok. 17:00–17:40)
+
+- **Status:** `countOf` brał pierwszą tablicę odpowiedzi; `/api/vehicles` zaczyna się od pustego `errors`, więc widżet pokazywał „Vehicles: No data · 0 items”.
+  Teraz liczy najdłuższą tablicę (na telefonie: 1926 pojazdów). Limit oczekiwania podniesiony z 8 do 15 s.
+- **Status, obserwacja:** o 16:47 Vehicles, Parking i Road works nie odpowiedziały w 8 s, a strona mapy w 263 ms — [Prawdopodobne] realne spowolnienie endpointów
+  zależnych od API miasta (cache/zimny start), nie błąd widżetu.
+- **Odjazdy:** przy 24 odjazdach drzewo widżetu z 7 obrazkami osi czasu miało ponad 400 000 znaków (limit pamięci iPhone'a). Teraz `KEEP = 12`, oś czasu 4 wpisy.
+- **Odjazdy, duży i bardzo duży — NIEROZWIĄZANE:** na ekranie głównym pokazują tylko szary szkielet (placeholder), choć w aplikacji Claude rysują się poprawnie.
+  Wykluczone kolejno: limit 400 tys. znaków, liczba kropek (duże rozmiary mają już tekst zamiast kropek, ~300 kropek w tytule), ponowne pobieranie położenia
+  przez klawisze przystanków (`pick`/`next` wołają teraz tylko `widget.board()`, bez `location.current`). Mały i średni działają.
+  Elementy, które mają tylko duże rozmiary: odliczanie na żywo `Text({date, style: "timer"})`, trzy przyciski przystanków z `border`, przycisk odświeżania.
+  Andrzej przerwał dalsze próby; zalecenie: używać średniego.
+
 ## Otwarte sprawy
 
-1. **Scalić PR #137 przed aktualizacją widżetu „Odjazdy wawEye” na telefonie.** Widżet woła produkcyjne `/api/przystanki`;
-   bez wdrożenia dostanie 404, a iPhone odrzuca widżet z odpowiedzią 4xx przy instalacji. Po wdrożeniu sprawdzić
-   `https://waweye.vercel.app/api/przystanki?lat=52.2557&lon=21.0493&limit=3`.
+1. Duży i bardzo duży „Odjazdy wawEye” nie renderują się na ekranie głównym (szczegóły w punkcie 6 historii). Następna próba, jeśli w ogóle:
+   jedna wersja bez odliczania na żywo i bez przycisków przystanków; jeśli nie pomoże — zgłosić jako błąd aplikacji Claude.
+   (PR #137 z `/api/przystanki` scalony i wdrożony 18.12 ok. 16:16.)
 2. [Prawdopodobne] Widżet statusu może często pokazywać „Vehicles: Slow” — warto przyspieszyć `/api/vehicles` (cache?) albo dodać lekki
    endpoint zdrowia (np. `/api/health` z wiekiem danych bez pobierania całej listy), który widżet mógłby odpytywać.
 3. Odjazdy na żywo w widżecie wymagałyby endpointu, który po stronie serwera łączy rozkład słupka z pojazdami (`approaching` z `public/przystanki.js`)
@@ -89,5 +108,5 @@ Linki do artefaktów działają tylko dla właściciela (Andrzej). Kod w `widget
 
 - `HANDOFF_WIDZETY.md` — ta notatka.
 - `widgety/status/widget.js`, `widget.json` — kod widżetu „wawEye status”.
-- `widgety/odjazdy/widget.js`, `widget.json` — kod widżetu „Odjazdy wawEye” (wersja 2).
+- `widgety/odjazdy/widget.js`, `widget.json` — kod widżetu „Odjazdy wawEye” (wersja LED z poprawkami z 17:34).
 - `eslint.config.js` (ignoruje `widgety/**`), `.vercelignore` (pomija `widgety`).
