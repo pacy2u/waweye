@@ -1,15 +1,16 @@
-{"skill": "ac03dee0.e20921fa", 
+{
+ "skill": "8c08d1b6.222662cc",
  "harness": "1.1",
  "name": "Odjazdy wawEye",
- "prompt": "Najbliższe przystanki oraz odjazdy z wawEye (waweye.vercel.app), w stylistyce tablicy odlotów z lotniska jak na załączonym zdjęciu; najbliższe przystanki z API /api/przystanki w całym mieście.",
+ "prompt": "Najbliższe przystanki oraz odjazdy z wawEye (waweye.vercel.app), w stylistyce tablicy odlotów z lotniska jak na załączonym zdjęciu, z macierzą LED o niskiej rozdzielczości; najbliższe przystanki z API /api/przystanki w całym mieście.",
  "look": {
   "level": 3,
   "style": "Departure board",
   "idea": "Which bus leaves next from the stop nearby",
-  "hero": "The board of the next departures from the nearest stop, under a yellow tile and the spaced word ODJAZDY",
+  "hero": "The board of the next departures from the nearest stop, in LED dots, under a yellow tile and ODJAZDY",
   "archetype": "board",
-  "palette": "charcoal board, black flap cells, yellow-green LED capitals, a yellow tile with a black bus, light column heads; the same in dark mode",
-  "type": "monospaced capitals in the cells, spaced bold title"
+  "palette": "charcoal board, black panels, yellow-green LED dots with faint unlit ones, a yellow tile with a black bus, light column heads; the same in dark mode",
+  "type": "5 x 7 LED dot matrix on the board, default type for names and heads"
  },
  "hosts": [
   "waweye.vercel.app"

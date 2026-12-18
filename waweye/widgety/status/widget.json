@@ -1,4 +1,5 @@
-{"skill": "ac03dee0.b758a2a7", 
+{
+ "skill": "8c08d1b6.4dbbc9b3",
  "harness": "1.1",
  "name": "wawEye status",
  "prompt": "Status of my wawEye app hosted on Vercel (waweye.vercel.app), with no connector: which parts answer, which are down or slow. Keep the look and layout of the Sprint status example.",

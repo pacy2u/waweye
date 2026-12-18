@@ -1,6 +1,6 @@
 // wawEye on Vercel: how many of its parts answer, the response time of each check as a slope, and the parts that are down or slow. Flat plum, white ink.
 const BASE = "https://waweye.vercel.app";
-const EVERY = 30, WAIT = 8000, SLOW = 5000, KEEP = 24;
+const EVERY = 30, WAIT = 15000, SLOW = 5000, KEEP = 24;
 // The parts that answer fast enough for a widget. Each is a GET that only reads.
 const PARTS = [
   { id: "map", name: "Map page", path: "/" },
@@ -12,8 +12,10 @@ const PARTS = [
 ];
 
 const str = v => typeof v === "string" ? v : "", num = v => typeof v === "number" && isFinite(v) ? v : null;
-// The number of items in a reply: the reply itself as a list, or its first list.
-const countOf = j => { if (Array.isArray(j)) return j.length; if (j && typeof j === "object") for (const v of Object.values(j)) { if (Array.isArray(v)) return v.length; if (v && typeof v === "object") for (const w of Object.values(v)) if (Array.isArray(w)) return w.length; } return null; };
+// The number of items in a reply: the reply itself as a list, or its longest list (vehicles comes after an empty "errors").
+const countOf = j => { if (Array.isArray(j)) return j.length; let n = null;
+  if (j && typeof j === "object") for (const v of Object.values(j)) { if (Array.isArray(v)) n = Math.max(n ?? 0, v.length); else if (v && typeof v === "object") for (const w of Object.values(v)) if (Array.isArray(w)) n = Math.max(n ?? 0, w.length); }
+  return n; };
 async function probe(p) {
   const t0 = Date.now();
   try {
@@ -30,8 +32,8 @@ const median = a => { const s = a.filter(v => v !== null).sort((x, y) => x - y);
 const sayMs = ms => ms === null ? "–" : ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
 const WHY = { down: "Down", slow: "Slow", empty: "No data", up: "Up" };
 const count = (n, one, many = one + "s") => n + " " + (+n === 1 ? one : many);
-const lineOf = r => r.state === "down" ? "Down" + (r.code ? " · HTTP " + r.code : " · no answer") : r.state === "slow" && r.ms >= WAIT ? "Slow · over 8 s" : WHY[r.state] + (num(r.n) !== null ? " · " + count(r.n, "item") : "");
-const timeOf = r => r.state === "down" ? "–" : r.ms >= WAIT ? "8 s+" : sayMs(r.ms);
+const lineOf = r => r.state === "down" ? "Down" + (r.code ? " · HTTP " + r.code : " · no answer") : r.state === "slow" && r.ms >= WAIT ? "No answer in 15 s" : WHY[r.state] + (num(r.n) !== null ? " · " + count(r.n, "item") : "");
+const timeOf = r => r.state === "down" ? "–" : r.ms >= WAIT ? "15 s+" : sayMs(r.ms);
 const rank = r => ({ down: 0, slow: 1, empty: 2, up: 3 })[r.state] ?? 4;
 
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" }, WIDE = { maxWidth: "infinity" }, LEFT = { maxWidth: "infinity", frameAlign: "leading" };
