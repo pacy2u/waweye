@@ -74,12 +74,14 @@ test('departures handler: validation, mock, caching, errors', async () => {
   assert.equal((await call('', { env: { MOCK: '1' } })).status, 400);
   assert.equal((await call('?zespol=5070&slupek=abc', { env: { MOCK: '1' } })).status, 400);
   assert.equal((await call('?zespol=5070&slupek=03', { env: { MOCK: '1' } }, 'POST')).status, 405);
-  const ok = await call('?zespol=5070&slupek=03', { env: { MOCK: '1' } });
+  // 2026-12-18 14:00 in Warsaw (13:00 UTC): kept until 03:00 Warsaw, i.e. 13 h
+  const ok = await call('?zespol=5070&slupek=03', { env: { MOCK: '1' }, now: () => Date.UTC(2026, 11, 18, 13) });
   assert.equal(ok.status, 200); assert.equal(ok.body.source, 'mock'); assert.deepEqual(ok.body.lines, ['20', '19']);
-  assert.ok(ok.body.departures.some((d) => d.sec > 86400)); assert.match(ok.headers['Cache-Control'], /s-maxage=1800/);
-  const live = await call('?zespol=5070&slupek=03', { env: { WARSAW_API_KEY: 'K' }, fetchImpl: fakeApi().f });
+  assert.ok(ok.body.departures.some((d) => d.sec > 86400));
+  assert.equal(ok.headers['Cache-Control'], 's-maxage=46800, stale-while-revalidate=21600, stale-if-error=86400');
+  const live = await call('?zespol=5070&slupek=03', { env: { WARSAW_API_KEY: 'K' }, fetchImpl: fakeApi().f, poleLines: () => ['20'] });
   assert.equal(live.status, 200); assert.equal(live.body.source, 'live'); assert.equal(live.body.zespol, '5070');
-  const partial = await call('?zespol=5070&slupek=03', { env: { WARSAW_API_KEY: 'K' }, fetchImpl: fakeApi({ failLine: '19' }).f });
+  const partial = await call('?zespol=5070&slupek=03', { env: { WARSAW_API_KEY: 'K' }, fetchImpl: fakeApi({ failLine: '19' }).f, poleLines: () => [] });
   assert.equal(partial.status, 200); assert.equal(partial.headers['Cache-Control'], 'no-store'); assert.equal(partial.body.failed, 1);
   const bad = await call('?zespol=5070&slupek=03', { env: {} });
   assert.equal(bad.status, 502); assert.equal(bad.headers['Cache-Control'], 'no-store');
@@ -174,4 +176,77 @@ test('approaching: the first matching departure of the brigade, each departure o
   assert.equal(r.get(departureKey(early)).vehicle, '1001'); assert.equal(r.get(departureKey(later)).vehicle, '1002');
   // a route stop without an id (the files shipped before stop_id) simply gives no match
   assert.equal(run([veh()], [dep()], { routes: { 24: { variants: [{ shape: ROUTE.variants[0].shape, stops: [['Pole', 52.2, 21.01]] }] } } }).size, 0);
+});
+
+test('worker: hedged request - a stalled city answer is overtaken by a second request', async () => {
+  const { hedgedFetch } = await import('../worker/index.js');
+  const never = (init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted'))));
+  // first attempt hangs (as before a 522), the second answers: the second wins after `after` ms and the first is aborted
+  let n = 0, aborted = false;
+  const t0 = Date.now();
+  const res = await hedgedFetch(async (u, init) => {
+    if (n++ === 0) { init.signal.addEventListener('abort', () => { aborted = true; }); return never(init); }
+    return new Response('ok', { status: 200 });
+  }, 'https://x', {}, { after: 30, tries: 3 });
+  assert.equal(await res.text(), 'ok'); assert.equal(n, 2); assert.ok(aborted, 'the stalled attempt is aborted');
+  assert.ok(Date.now() - t0 < 1000);
+  // a 5xx starts the next attempt at once, without waiting for `after`
+  n = 0;
+  const t1 = Date.now();
+  const res2 = await hedgedFetch(async () => new Response('', { status: n++ === 0 ? 522 : 200 }), 'https://x', {}, { after: 60000, tries: 3 });
+  assert.equal(res2.status, 200); assert.equal(n, 2); assert.ok(Date.now() - t1 < 1000);
+  // 4xx is an answer, not a failure: no second request
+  n = 0;
+  assert.equal((await hedgedFetch(async () => { n++; return new Response('', { status: 401 }); }, 'https://x', {}, { after: 10 })).status, 401);
+  assert.equal(n, 1);
+  // every attempt bad: the last 5xx answer stands; only errors: the error
+  n = 0;
+  assert.equal((await hedgedFetch(async () => new Response('', { status: 500 + n++ }), 'https://x', {}, { after: 10, tries: 3 })).status, 502);
+  await assert.rejects(hedgedFetch(async () => { throw new Error('boom'); }, 'https://x', {}, { after: 10, tries: 2 }), /boom/);
+  // an error and a 5xx: the 5xx (it says more) stands
+  n = 0;
+  assert.equal((await hedgedFetch(async () => { if (n++ === 0) throw new Error('reset'); return new Response('', { status: 522 }); }, 'https://x', {}, { after: 10, tries: 2 })).status, 522);
+});
+
+test('fetchStopDepartures: known lines are asked for together with the list of lines, not after it', async () => {
+  // the city's list answers only after the known lines' departures were requested: one round trip instead of two
+  const calls = [];
+  let releaseList;
+  const listGate = new Promise((r) => { releaseList = r; });
+  const f = async (url, init) => {
+    const b = JSON.parse(init.body);
+    calls.push(b.line || 'lista');
+    if (!b.line) { await listGate; return { ok: true, json: async () => LINES }; }
+    return { ok: true, json: async () => rows(b.line) };
+  };
+  const p = fetchStopDepartures({ zespol: '5070', slupek: '03', apiKey: 'K', fetchImpl: f, knownLines: ['20', '23', 'bad line'] });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([...calls].sort(), ['20', '23', 'lista'], 'known lines go out before the list has answered; invalid ones are ignored');
+  releaseList();
+  const r = await p;
+  assert.deepEqual(r.lines, ['20', '19'], 'the city list decides: 23 dropped, 19 added');
+  assert.deepEqual(calls.slice(3), ['19'], '20 is not asked twice; 19 only after the list');
+  assert.deepEqual(r.departures.map((d) => d.line), ['20', '20', '19', '19']);
+  assert.equal(r.linesFrom, undefined);
+  // the city list fails: the known lines stand in, and the answer says so
+  const g = async (url, init) => { const b = JSON.parse(init.body); return b.line ? { ok: true, json: async () => rows(b.line) } : { ok: false, status: 400, json: async () => ({}) }; };
+  const r2 = await fetchStopDepartures({ zespol: '5070', slupek: '03', apiKey: 'K', fetchImpl: g, knownLines: ['20'] });
+  assert.deepEqual(r2.lines, ['20']); assert.equal(r2.linesFrom, 'rozkład GTFS'); assert.equal(r2.departures.length, 2);
+  await assert.rejects(fetchStopDepartures({ zespol: '5070', slupek: '03', apiKey: 'K', fetchImpl: g }), /HTTP 400/);
+});
+
+test('departures handler: cache until 03:00 Warsaw; lines from the stops file', async () => {
+  const { secondsUntilWarsawHour, poleLines } = require('../lib/handler');
+  assert.equal(secondsUntilWarsawHour(3, Date.UTC(2026, 11, 18, 13)), 13 * 3600); // 14:00 CET
+  assert.equal(secondsUntilWarsawHour(3, Date.UTC(2026, 11, 18, 1, 50)), 1800); // 02:50 CET: at least 30 min
+  assert.equal(secondsUntilWarsawHour(3, Date.UTC(2026, 6, 1, 1, 0)), 86400); // 03:00 CEST exactly: the next day
+  const stops = () => ({ idx: { byId: new Map([['5070', { p: [{ n: '03', l: ['20', '23'] }] }]]) } });
+  assert.deepEqual(poleLines('5070', '03', stops), ['20', '23']);
+  assert.deepEqual(poleLines('5070', '09', stops), []);
+  assert.deepEqual(poleLines('5070', '03', () => { throw new Error('no file'); }), []);
+  assert.ok(Array.isArray(poleLines('5070', '03')), 'the real stops file loads');
+  // an answer built on the known lines because the city list failed is not cached
+  const g = async (url, init) => { const b = JSON.parse(init.body); return b.line ? { ok: true, json: async () => rows(b.line) } : { ok: false, status: 400, json: async () => ({}) }; };
+  const r = await call('?zespol=5070&slupek=03', { env: { WARSAW_API_KEY: 'K' }, fetchImpl: g, poleLines: () => ['20'] });
+  assert.equal(r.status, 200); assert.equal(r.headers['Cache-Control'], 'no-store'); assert.equal(r.body.linesFrom, 'rozkład GTFS');
 });

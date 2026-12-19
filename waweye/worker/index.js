@@ -132,17 +132,55 @@ async function gtfs(request, fetchImpl, probe) {
   return new Response(res.body, { status: 200, headers });
 }
 
+// Hedged request. When the city's own Cloudflare cannot reach the city's server it answers 522 only after ~20 s, and a fresh
+// request then usually gets through at once: production monitoring (Oct-Dec 2026) saw answers of 0.05-1 s or of 19.9-23.7 s
+// (the 522 plus lib/warsaw.js's retry), nothing in between. So if an attempt has not answered within `after` ms, or answered
+// 5xx or failed, start another (at most `tries` in all) and use the first answer below 500; the others are aborted. The city
+// endpoints used here only read data, so a repeated POST changes nothing. All attempts bad: the last answer (or error) stands.
+const HEDGE_MS = 1500, HEDGE_LIST_MS = 5000, HEDGE_TRIES = 3; // 2026-12-19: 40 of 45 cold /api/odjazdy answered in 0.27-0.55 s in all, the other 5 in 19.7-39 s
+function hedgedFetch(fetchImpl, url, init, { after = HEDGE_MS, tries = HEDGE_TRIES } = {}) {
+  return new Promise((resolve, reject) => {
+    const ctrls = [];
+    let started = 0, settled = 0, done = false, timer = null, last = null;
+    const finish = (fn, v) => { done = true; clearTimeout(timer); fn(v); };
+    const start = () => {
+      if (done || started >= tries) return;
+      const i = started++, ctrl = new AbortController();
+      ctrls[i] = ctrl;
+      clearTimeout(timer);
+      if (started < tries) timer = setTimeout(start, after);
+      Promise.resolve().then(() => fetchImpl(url, { ...init, signal: ctrl.signal })).then((res) => {
+        settled++;
+        if (done) return;
+        if (res.status < 500) { ctrls.forEach((c, j) => { if (j !== i) c.abort(); }); return finish(resolve, res); }
+        last = { res };
+        if (settled === tries) return finish(resolve, res);
+        start();
+      }, (e) => {
+        settled++;
+        if (done) return;
+        if (!last || !last.res) last = { err: e };
+        if (settled === tries) return last.res ? finish(resolve, last.res) : finish(reject, e);
+        start();
+      });
+    };
+    start();
+  });
+}
+
 // POST to the Warsaw API. The docs say "Authorization: token uzytkownika"; try the raw token, then "Bearer <token>" on 401/403.
-async function callWarsaw(env, fetchImpl, url, body) {
+async function callWarsaw(env, fetchImpl, url, body, hedge) {
   let res;
   for (const auth of [env.WARSAW_API_KEY, `Bearer ${env.WARSAW_API_KEY}`]) {
-    res = await fetchImpl(url, body
+    res = await hedgedFetch(fetchImpl, url, body
       ? { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-      : { method: 'POST', headers: { Authorization: auth } });
+      : { method: 'POST', headers: { Authorization: auth } }, hedge);
     if (res.status !== 401 && res.status !== 403) break;
   }
   return res;
 }
+
+export { hedgedFetch };
 
 export async function handle(request, env, fetchImpl) {
   if (!env.PROXY_SECRET || request.headers.get('x-proxy-secret') !== env.PROXY_SECRET) return json({ error: 'forbidden' }, 403);
@@ -162,7 +200,7 @@ export async function handle(request, env, fetchImpl) {
     const colo = (request.cf && request.cf.colo) || '';
     try {
       const t0 = Date.now();
-      const res = await callWarsaw(env, fetchImpl, api.url, { busstopId: zespol, busstopNr: slupek, ...(api.line ? { line: linia } : {}) });
+      const res = await callWarsaw(env, fetchImpl, api.url, { busstopId: zespol, busstopNr: slupek, ...(api.line ? { line: linia } : {}) }, { after: HEDGE_MS });
       const text = await res.text();
       if (res.ok) return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
       // The city's errors (a 522 from its own Cloudflare is an HTML page) say little by status alone: add how long it took, who
@@ -181,7 +219,8 @@ export async function handle(request, env, fetchImpl) {
   // Which Cloudflare location the request went out from: the Warsaw API answers 522 to some of them (monitoring reports it).
   const colo = (request.cf && request.cf.colo) || '';
   try {
-    const res = await callWarsaw(env, fetchImpl, resourceUrl || ENDPOINT, resourceUrl ? null : { type: Number(type) });
+    // Whole datasets (vehicles are ~1 MB) are given longer before a second request, so a merely slow answer is not fetched twice.
+    const res = await callWarsaw(env, fetchImpl, resourceUrl || ENDPOINT, resourceUrl ? null : { type: Number(type) }, { after: HEDGE_LIST_MS });
     return new Response(await res.text(), { status: res.status, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
   } catch (e) {
     const r = json({ error: 'upstream: ' + e.message }, 502);

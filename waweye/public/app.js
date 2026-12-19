@@ -952,7 +952,9 @@
   }
   function showStopsMenu(show) {
     $('smenu').hidden = !show; $('stops-btn').setAttribute('aria-expanded', show);
-    if (show) { showZoneMenu(false); renderFavourites(); }
+    // The stops file (~100 KB compressed) starts loading as the menu opens, so "Najbliższe przystanki" and the favourites
+    // do not wait for it after the tap.
+    if (show) { showZoneMenu(false); renderFavourites(); loadStops(); }
   }
   // Favourites and the nearest stops: two short lists in the menu; a tap moves the map there and opens the stop's panel.
   const FAV_KEY = 'waweye.ulubione';
@@ -986,12 +988,19 @@
     openStop(id);
   }
   // The position already on the map, or one fix from the browser (which also starts the blue dot); the map does not move.
+  // A coarse fix first: a recent one the browser kept, or Wi-Fi/cell, usually comes in under a second, while a fresh GPS fix
+  // can take 5-20 s. It is used when it is good to NEAR_COARSE_M, which is plenty to pick the nearest stops; otherwise (e.g.
+  // a laptop placed by its IP address) one precise fix is asked for, as before. The blue dot is refined by the watch either way.
+  const NEAR_COARSE_M = 250;
   function currentPosition() {
     if (me.pos && !me.lost) return Promise.resolve(me.pos);
     if (!navigator.geolocation) return Promise.reject(new Error('Ta przeglądarka nie udostępnia lokalizacji.'));
-    return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
-      (p) => { me.active = true; startWatch(); resolve(L.latLng(p.coords.latitude, p.coords.longitude)); },
-      (e) => reject(new Error(LOC_ERR[e.code] || LOC_ERR[2])), { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }));
+    const once = (opts) => new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, opts));
+    const precise = () => once({ enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+    return once({ enableHighAccuracy: false, maximumAge: 300000, timeout: 3000 })
+      .then((p) => (p.coords.accuracy <= NEAR_COARSE_M ? p : precise()), (e) => (e.code === 1 ? Promise.reject(e) : precise()))
+      .then((p) => { me.active = true; startWatch(); return L.latLng(p.coords.latitude, p.coords.longitude); },
+        (e) => { throw new Error(LOC_ERR[e.code] || LOC_ERR[2]); });
   }
   async function showNearest() {
     const box = $('s-near-list'), say = (text) => { const d = document.createElement('div'); d.className = 's-msg'; d.textContent = text; box.replaceChildren(d); };
