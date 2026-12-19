@@ -163,7 +163,7 @@ Decyzja: **bez analityki użytkowników**. Mierzymy wyłącznie technicznie – 
 | Decyzja (2026-10-02) | Skutek dla roadmapy |
 |---|---|
 | Grupa docelowa: **codzienni pasażerowie** | Faza 1 i 2 bez zmian (trasy, odjazdy, ulubione, PWA). Funkcje dla miłośników (historia, statystyki taboru) spadają na koniec. |
-| Rozkłady **tylko z oficjalnych zbiorów** miasta | Bez społecznościowego GTFS. Jeśli miasto nie publikuje kształtu tras, trasa jest linią przez kolejne przystanki. Szacowanie opóźnień zależy od tego, czy oficjalne rozkłady mają brygady. |
+| Rozkłady **tylko z oficjalnych zbiorów** miasta | Bez społecznościowego GTFS. Jeśli miasto nie publikuje kształtu tras, trasa jest linią przez kolejne przystanki. Szacowanie opóźnień zależy od tego, czy oficjalne rozkłady mają brygady. **Sprawdzone 2026-12-19:** oficjalny GTFS ZTM nie ma brygad (brak `block_id`, `trip_id` to numer kursu). Szacowanie opóźnień i dopasowanie pojazdów do odjazdów opierają się więc na API miasta (odjazdy z polem `brygada`), nie na GTFS. |
 | Budżet **0 zł** | Zostajemy na Vercel Hobby (bez komercjalizacji), kafelki tylko w darmowych opcjach, monitoring co 2 h zamiast co kilka minut (pula minut Actions), push i historia tylko w darmowych progach. Mniejsze odpowiedzi API (Faza 3) zyskują na znaczeniu. |
 | **Bez analityki** | Mierniki wyłącznie techniczne (sekcja 5). O priorytetach decydują rozmowy z użytkownikami i zgłoszenia, nie dane o użyciu. |
 | **Dodać `dane.um.warszawa.pl`** do środowiska sesji | Rozpoznanie oficjalnych zbiorów tras i przystanków (pierwsze zadanie Fazy 1) da się zrobić w sesji. Zmiana działa w nowych sesjach. |
