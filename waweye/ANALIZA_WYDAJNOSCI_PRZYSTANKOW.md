@@ -1,6 +1,6 @@
 # wawEye: analiza czasu odpowiedzi przystanków i odjazdów
 
-Stan na 2026-12-19, ok. 00:45 czasu warszawskiego. Autor: Claude (sesja nocna, bez dostępu do produkcji i do API miasta).
+Stan na 2026-12-19, ok. 12:20 czasu warszawskiego (analiza w nocy, pomiar produkcji o 12:06–12:15, gdy właściciel dopuścił `waweye.vercel.app` w sieci sesji). Autor: Claude. API miasta nadal niedostępne z sesji.
 Znaczniki pewności: [Pewne] sprawdzone w kodzie, danych albo logach, [Prawdopodobne] silne przesłanki, [Zgaduję] luka w danych.
 
 ## 1. Odpowiedź w skrócie
@@ -8,16 +8,17 @@ Znaczniki pewności: [Pewne] sprawdzone w kodzie, danych albo logach, [Prawdopod
 **Tak, da się dużo szybciej, ale największy zysk nie leży w kodzie aplikacji, tylko w tym, jak czekamy na API miasta.**
 
 - **Główny winowajca to stałe ok. 20 s czekania**, a nie zwykła powolność. Monitoring produkcji (70 zgłoszeń, X–XII 2026) pokazuje dwa tryby i nic pomiędzy: odpowiedź w 0,05–1 s (mediana 0,36–0,65 s) albo w 19,9–23,7 s [Pewne]. Tak wąski przedział to limit czasu: Cloudflare przed serwerem miasta po ok. 20 s zwraca 522, a nasze ponowienie w `lib/warsaw.js` od razu się udaje [Prawdopodobne]. Migawka z widżetu (16.12) dała ok. 20 s dla `/api/odjazdy` [Pewne, `HANDOFF_WIDZETY.md`].
-- **Odjazdy są na to szczególnie narażone**, bo otwarcie jednego słupka to 1 + N zapytań do miasta (mediana: 2 linie na słupek, czyli 3 zapytania, 90. percentyl: 6 linii) [Pewne]. Każde z nich może utknąć. Jeśli pojedyncze zapytanie utyka w 5% przypadków, około 14% zimnych otwarć odjazdów trwa ponad 20 s [Zgaduję: 5% to założenie, prawdziwego udziału nie znamy, bo monitoring zapisuje czasy tylko przy awariach].
+- **Odjazdy są na to szczególnie narażone**, bo otwarcie jednego słupka to 1 + N zapytań do miasta (mediana: 2 linie na słupek, czyli 3 zapytania, 90. percentyl: 6 linii) [Pewne]. Każde z nich może utknąć.
+- **Potwierdzone na produkcji (2026-12-19, 12:06–12:15, 45 losowych słupków):** 40 zimnych otwarć odjazdów trwało 0,27–0,55 s (mediana 0,31 s), a **5 z 45 (11%) trwało 19,7–39 s**. Jedno trafiło na dwa zawieszenia z rzędu. Powtórka z cache CDN: mediana 0,045 s [Pewne]. Co dziewiąte otwarcie odjazdów nowego słupka każe więc użytkownikowi czekać co najmniej 20 s.
 - **Najbliższe przystanki czekają głównie na GPS.** Aplikacja prosi o świeży odczyt wysokiej dokładności z limitem 20 s, a plik przystanków (685 KB, 104 KB po brotli) zaczyna się pobierać dopiero po dotknięciu „Najbliższe przystanki”. Samo liczenie najbliższych trwa poniżej 1 ms, a parsowanie pliku ok. 30 ms na komputerze [Pewne, zmierzone].
 
 Na gałęzi `claude_ap/gifted-volta-5sr7o0` są cztery prototypy z testami (§5, P1–P4). **Nie są wdrożone.** Szacowany efekt po wdrożeniu (do potwierdzenia skryptem z §7):
 
 | Sytuacja | Dziś | Po P1–P4 |
 |---|---|---|
-| Odjazdy, zimny cache, API miasta zdrowe | ok. 2 kolejne zapytania do miasta, ~0,8–1,2 s [Prawdopodobne] | 1 zapytanie, ~0,4–0,7 s [Prawdopodobne] |
-| Odjazdy, zimny cache, jedno zapytanie utyka | ~20–24 s [Pewne, monitoring] | ~3–3,5 s (zapytanie zapasowe po 2,5 s) [Prawdopodobne] |
-| Odjazdy słupka, który ktoś niedawno otwierał | cache CDN tylko 30 min | cache do 03:00 następnego dnia, ~50–150 ms [Prawdopodobne] |
+| Odjazdy, zimny cache, API miasta zdrowe | mediana 0,31 s, maks. 0,55 s [Pewne, pomiar] | ok. 0,2–0,3 s, bo jeden etap mniej [Prawdopodobne]. Mały zysk |
+| Odjazdy, zimny cache, zapytanie utyka (11% otwarć) | 19,7–39 s [Pewne, pomiar] | ok. 1,8–2 s (zapytanie zapasowe po 1,5 s) [Prawdopodobne] |
+| Odjazdy słupka, który ktoś niedawno otwierał | 0,04–0,05 s, ale cache tylko 30 min | to samo, cache do 03:00 następnego dnia, więc trafień dużo więcej [Prawdopodobne] |
 | Najbliższe przystanki, telefon z Wi‑Fi albo niedawną pozycją | czeka na świeży GPS, często 3–15 s [Zgaduję: typowe wartości dla przeglądarek] | przybliżony odczyt zwykle poniżej 1 s, plik już pobrany [Prawdopodobne] |
 
 ## 2. Jak dziś płyną dane
@@ -56,7 +57,8 @@ Worker (`callWarsaw`) wysyła zapytanie do miasta bez limitu czasu. Jeśli Cloud
 | `HANDOFF_WIDZETY.md` (16.12) | `/api/odjazdy`, `/api/sport`, `/api/toalety`, `/api/fleet` ~20 s; `/api/vehicles` ~21 s | [Pewne] |
 | `public/data/przystanki.json` | 684 706 B, gzip 138 214 B, brotli 104 102 B; parse + indeks 31 ms (Node na serwerze); `nearest()` 0,6 ms | [Pewne] |
 | Statystyka słupków | linie na słupek: mediana 2, p90 6, maks. 26; słupki w zespole: mediana 2 | [Pewne] |
-| API miasta z tej sesji | 502 po ok. 8,5 s przy każdym zasobie, jak w poprzednich sesjach | [Pewne]; pomiar produkcji musi zrobić właściciel |
+| API miasta z tej sesji | 502 po ok. 8,5 s przy każdym zasobie, jak w poprzednich sesjach | [Pewne] |
+| **Pomiar produkcji** `scripts/pomiar-przystankow.js` (2026-12-19 12:06 i 12:10, z sesji Claude'a w chmurze) | `/data/przystanki.json` 0,56 s (MISS, czyli plik jest rewalidowany i nie leży w cache brzegowym); `/api/przystanki` 0,78 s (MISS). Odjazdy, 45 słupków: zimno mediana 313–317 ms, 40/45 poniżej 0,55 s, **5/45 w 19,7–39 s**; z cache (HIT) mediana 42–47 ms | [Pewne]; sesja działa w USA, więc z Polski czasy zimne są pewnie o ~100 ms krótsze [Zgaduję] |
 
 Telefon średniej klasy parsuje JSON 3–5 razy wolniej niż serwer, więc plik przystanków to ok. 100–150 ms pracy procesora [Zgaduję]. To nie jest wąskie gardło.
 
@@ -74,10 +76,10 @@ Telefon średniej klasy parsuje JSON 3–5 razy wolniej niż serwer, więc plik 
 Wszystkie testy jednostkowe (185/185), progi pokrycia, ESLint i E2E w Chromium (130/130) przechodzą lokalnie [Pewne]. WebKit nie był uruchamiany.
 
 ### P1. Zapytanie zapasowe w Workerze (`worker/index.js`, `hedgedFetch`)
-- Jeśli API miasta nie odpowie w **2,5 s** (zasoby słupków) albo **5 s** (całe zbiory, np. pojazdy ~1 MB), Worker wysyła drugie identyczne zapytanie, a w razie potrzeby trzecie. Wygrywa pierwsza odpowiedź poniżej 500, pozostałe są przerywane. Przy 5xx następne zapytanie idzie od razu.
+- Jeśli API miasta nie odpowie w **1,5 s** (zasoby słupków; w pomiarze najwolniejsza zdrowa odpowiedź z całą drogą przez Vercel trwała 0,55 s) albo **5 s** (całe zbiory, np. pojazdy ~1 MB), Worker wysyła drugie identyczne zapytanie, a w razie potrzeby trzecie. Wygrywa pierwsza odpowiedź poniżej 500, pozostałe są przerywane. Przy 5xx następne zapytanie idzie od razu.
 - Bezpieczne, bo te endpointy tylko czytają dane (POST bez skutków ubocznych) [Pewne].
-- **Zysk:** zawieszenie kosztuje ok. 2,5 s zamiast ok. 20 s, także dla pojazdów, parkingów i utrudnień.
-- **Ryzyko:** gdy miasto jest naprawdę wolne (> 2,5 s), wysyłamy do niego do 3 razy więcej zapytań. Zapytania o słupek są małe, a całe zbiory mają próg 5 s. Wymaga wdrożenia Workera: scalenie z `main` wdraża go automatycznie (`waweye-wdrozenie-workera.yml`).
+- **Zysk:** zawieszenie kosztuje ok. 1,5–2 s zamiast 20–39 s (dla pojazdów, parkingów i utrudnień ok. 5 s zamiast ok. 20 s).
+- **Ryzyko:** gdy miasto jest naprawdę wolne (> 1,5 s), wysyłamy do niego do 3 razy więcej zapytań. Zapytania o słupek są małe, a całe zbiory mają próg 5 s. Wymaga wdrożenia Workera: scalenie z `main` wdraża go automatycznie (`waweye-wdrozenie-workera.yml`).
 
 ### P2. Cache odjazdów do 03:00 (`lib/handler.js`, `departuresHandler`)
 - `s-maxage` liczony do najbliższej 03:00 czasu warszawskiego (co najmniej 30 min), plus `stale-while-revalidate=21600` i `stale-if-error=86400`.
@@ -87,7 +89,7 @@ Wszystkie testy jednostkowe (185/185), progi pokrycia, ESLint i E2E w Chromium (
 ### P3. Linie z pliku przystanków równolegle z listą miasta (`lib/warsaw.js` i `lib/handler.js`, `fetchStopDepartures` z `knownLines`)
 - Funkcja bierze linie słupka z `przystanki.json` (plik i tak jest w paczce dla `/api/przystanki`) i od razu pyta o ich odjazdy. Lista linii miasta idzie równolegle i decyduje o wyniku: linie spoza listy są odrzucane, brakujące dopytywane.
 - Gdy lista miasta zawiedzie, wynik powstaje z linii GTFS i ma `linesFrom: "rozkład GTFS"`. Taka odpowiedź nie trafia do cache.
-- **Zysk:** jeden etap zamiast dwóch na krytycznej ścieżce (~0,3–0,5 s mniej przy zdrowym API) i jedna okazja do zawieszenia mniej [Prawdopodobne].
+- **Zysk:** jeden etap zamiast dwóch na krytycznej ścieżce. Pomiar pokazał, że cała zdrowa odpowiedź to ~0,3 s, więc to ok. 0,1 s mniej, plus jedno zapytanie mniej narażone na zawieszenie. **Najmniej wartościowy z czterech prototypów**: można go odłożyć, jeśli przegląd uzna go za zbyt skomplikowany.
 - **Ryzyko:** linia znana z GTFS, której miasto nie ma na słupku, kosztuje jedno zbędne zapytanie. Zimny start funkcji jest dłuższy o parsowanie pliku (~30 ms).
 
 ### P4. Szybsza lokalizacja i wcześniejszy plik (`public/app.js`)
@@ -108,7 +110,7 @@ Mierzy plik przystanków, `/api/przystanki` i `/api/odjazdy` dla losowych słupk
 | R3 | **Ulubione przystanki offline**: zapisać ostatnie odjazdy ulubionych w `localStorage` z datą, pokazać od razu, odświeżyć w tle | 0 ms dla najczęstszego przypadku użycia | S | Dane rozkładowe, więc wczorajszy zapis jest bezużyteczny; klucz z datą |
 | R4 | **Rozproszenie zapytań w Workerze**: jeden zasób `slupek-wszystko`, Worker sam pyta o linie i odjazdy, a odpowiedzi kesuje Cache API Cloudflare | mniej wywołań Workera (1 zamiast ~3,8), cache współdzielony między regionami Vercel | M | Robić razem z P1 albo zamiast P3, jeśli limit Workera stanie się problemem |
 | R5 | **Monitoring czasów zawsze, nie tylko przy awarii**: dopisać czasy do artefaktu albo podsumowania z historią i dodać `/api/odjazdy` do `check-production.js` | prawdziwy udział zawieszeń, dowód skuteczności P1 | S | Dziś czasy z udanych kontroli giną w podsumowaniu przebiegu |
-| R6 | `Cache-Control` dla `/data/*` (np. `max-age=3600, stale-while-revalidate=86400`) | brak rewalidacji pliku 104 KB przy każdej wizycie | S | Domyślna polityka Vercela dla plików statycznych wymusza rewalidację [Prawdopodobne] |
+| R6 | `Cache-Control` dla `/data/*` (np. `max-age=3600, stale-while-revalidate=86400`) | brak rewalidacji pliku 104 KB przy każdej wizycie | S | Pomiar: plik przyszedł jako MISS w 0,56 s [Pewne]. Domyślna polityka Vercela dla plików statycznych wymusza rewalidację [Prawdopodobne] |
 | R7 | Odchudzenie `przystanki.json` (np. linie jako indeksy w słowniku) | −30–40% rozmiaru [Zgaduję] | S | Niski priorytet: plik nie jest wąskim gardłem po P4 |
 
 ### Czego nie zalecam
@@ -119,7 +121,7 @@ Mierzy plik przystanków, `/api/przystanki` i `/api/odjazdy` dla losowych słupk
 
 ## 7. Plan wdrożenia i weryfikacji
 
-1. **Pomiar „przed”** z Twojego komputera: `node waweye/scripts/pomiar-przystankow.js https://waweye.vercel.app 20`. Zapisz wynik.
+1. **Pomiar „przed”** zrobiony (§3). Dla porównania z Polski: `node waweye/scripts/pomiar-przystankow.js https://waweye.vercel.app 30` (za proxy: `NODE_USE_ENV_PROXY=1`).
 2. Przegląd PR i ręczna lista regresji: menu „Przystanki” → „Najbliższe przystanki” na iPhonie i Androidzie, odjazdy 2–3 słupków.
 3. Scalenie. Uwaga: zmiana w `worker/` uruchamia automatyczne wdrożenie Workera. Po wdrożeniu `cloudflare-ops.js test-workera` (jak dotąd).
 4. **Pomiar „po”** tym samym skryptem po ok. 1 h i po dobie (cache się wypełnia). Oczekiwane: mediana pierwszego wywołania odjazdów wyraźnie niższa, zero wywołań ≥ 15 s, drugie wywołanie z `x-vercel-cache: HIT`.
@@ -130,7 +132,119 @@ Wycofanie: każdy prototyp to osobny, mały fragment kodu. P1 to jedna funkcja w
 
 ## 8. Otwarte pytania
 
-- Jaki jest prawdziwy udział zawieszeń na pojedyncze zapytanie? Odpowie R5 albo skrypt z §7.
-- Czy drugie zapytanie po 2,5 s naprawdę omija 522? Wnioskuję to z tego, że dzisiejsze ponowienie po 20 s przechodzi szybko [Prawdopodobne]. Potwierdzi pomiar „po”.
+- Udział zawieszeń: 11% otwarć odjazdów w jednej próbce w południe (45 słupków), czyli ok. 3% na pojedyncze zapytanie [Prawdopodobne]. Zmienność w ciągu doby nieznana; odpowie R5.
+- Czy drugie zapytanie po 1,5 s naprawdę omija 522? Wnioskuję to z tego, że dzisiejsze ponowienie po 20 s przechodzi szybko [Prawdopodobne]. Potwierdzi pomiar „po”.
 - O której miasto zmienia dzień rozkładowy w odjazdach (P2)?
 - Usterka zastana, niezwiązana z wydajnością: po północy lista z poprzedniego dnia (pamięć przeglądarki albo cache) podaje poranne kursy tamtego dnia jako dzisiejsze. P2 tego nie pogarsza, bo dzień kończy się o 03:00, ale warto to sprawdzić.
+
+## 9. Załącznik: surowe wyniki pomiaru produkcji (2026-12-19)
+
+Uruchomione z sesji Claude'a w chmurze, poprzez proxy. Kolumna „uwagi” podaje liczbę linii słupka wg pliku przystanków.
+
+Pomiar https://waweye.vercel.app, 19.12.2026, 12:06:34 (czas warszawski)
+
+| adres | status | TTFB ms | razem ms | bajty | x-vercel-cache | uwagi |
+|---|---|---|---|---|---|---|
+| /data/przystanki.json | 200 | 506 | 563 | 683004 | MISS |  |
+| /api/przystanki?lat=52.2297&lon=21.0122&limit=5 | 200 | 774 | 775 | 3164 | MISS |  |
+| /api/odjazdy?zespol=1149&slupek=01 | 200 | 20664 | 20665 | 8675 | MISS | 1. 3 linii wg pliku, 79 odjazdów |
+| /api/odjazdy?zespol=1149&slupek=01 | 200 | 91 | 91 | 8675 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1289&slupek=01 | 200 | 19707 | 19709 | 7772 | MISS | 1. 4 linii wg pliku, 75 odjazdów |
+| /api/odjazdy?zespol=1289&slupek=01 | 200 | 49 | 53 | 7772 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6055&slupek=03 | 200 | 316 | 317 | 4422 | MISS | 1. 1 linii wg pliku, 39 odjazdów |
+| /api/odjazdy?zespol=6055&slupek=03 | 200 | 45 | 47 | 4422 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6016&slupek=02 | 200 | 387 | 389 | 23817 | MISS | 1. 10 linii wg pliku, 224 odjazdów |
+| /api/odjazdy?zespol=6016&slupek=02 | 200 | 47 | 48 | 23817 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1147&slupek=01 | 200 | 306 | 307 | 6810 | MISS | 1. 2 linii wg pliku, 64 odjazdów |
+| /api/odjazdy?zespol=1147&slupek=01 | 200 | 41 | 43 | 6810 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=5087&slupek=02 | 200 | 19717 | 19718 | 8431 | MISS | 1. 3 linii wg pliku, 81 odjazdów |
+| /api/odjazdy?zespol=5087&slupek=02 | 200 | 47 | 48 | 8431 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1777&slupek=02 | 200 | 275 | 276 | 1548 | MISS | 1. 1 linii wg pliku, 14 odjazdów |
+| /api/odjazdy?zespol=1777&slupek=02 | 200 | 47 | 47 | 1548 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3239&slupek=06 | 200 | 338 | 339 | 14924 | MISS | 1. 3 linii wg pliku, 144 odjazdów |
+| /api/odjazdy?zespol=3239&slupek=06 | 200 | 40 | 41 | 14924 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1028&slupek=02 | 200 | 391 | 392 | 23631 | MISS | 1. 3 linii wg pliku, 223 odjazdów |
+| /api/odjazdy?zespol=1028&slupek=02 | 200 | 39 | 40 | 23631 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=5188&slupek=01 | 200 | 269 | 270 | 929 | MISS | 1. 1 linii wg pliku, 8 odjazdów |
+| /api/odjazdy?zespol=5188&slupek=01 | 200 | 348 | 348 | 929 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3385&slupek=05 | 200 | 289 | 290 | 14588 | MISS | 1. 2 linii wg pliku, 146 odjazdów |
+| /api/odjazdy?zespol=3385&slupek=05 | 200 | 42 | 43 | 14588 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6035&slupek=02 | 200 | 299 | 301 | 4884 | MISS | 1. 2 linii wg pliku, 42 odjazdów |
+| /api/odjazdy?zespol=6035&slupek=02 | 200 | 43 | 45 | 4884 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3198&slupek=02 | 200 | 296 | 297 | 7919 | MISS | 1. 2 linii wg pliku, 75 odjazdów |
+| /api/odjazdy?zespol=3198&slupek=02 | 200 | 45 | 46 | 7919 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1179&slupek=02 | 200 | 362 | 363 | 30502 | MISS | 1. 7 linii wg pliku, 311 odjazdów |
+| /api/odjazdy?zespol=1179&slupek=02 | 200 | 50 | 50 | 30502 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3477&slupek=02 | 200 | 296 | 297 | 1443 | MISS | 1. 1 linii wg pliku, 14 odjazdów |
+| /api/odjazdy?zespol=3477&slupek=02 | 200 | 44 | 45 | 1443 | HIT | 2. (powtórka) |
+
+Odjazdy: mediana 1. wywołania 317 ms, 2. wywołania 47 ms; 1. wywołań ≥ 15 s: 3 z 15.
+
+Pomiar https://waweye.vercel.app, 19.12.2026, 12:07:53 (czas warszawski)
+
+| adres | status | TTFB ms | razem ms | bajty | x-vercel-cache | uwagi |
+|---|---|---|---|---|---|---|
+| /data/przystanki.json | 200 | 387 | 452 | 683004 | HIT |  |
+| /api/przystanki?lat=52.2297&lon=21.0122&limit=5 | 200 | 55 | 56 | 3164 | HIT |  |
+| /api/odjazdy?zespol=3421&slupek=02 | 200 | 38991 | 38992 | 11859 | MISS | 1. 4 linii wg pliku, 118 odjazdów |
+| /api/odjazdy?zespol=3421&slupek=02 | 200 | 47 | 47 | 11859 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6047&slupek=03 | 200 | 330 | 338 | 15836 | MISS | 1. 3 linii wg pliku, 158 odjazdów |
+| /api/odjazdy?zespol=6047&slupek=03 | 200 | 36 | 36 | 15836 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1152&slupek=07 | 502 | 300 | 301 | 116 | MISS | 1. 1 linii wg pliku, 0 odjazdów |
+| /api/odjazdy?zespol=1152&slupek=07 | 502 | 584 | 584 | 116 | MISS | 2. (powtórka) |
+| /api/odjazdy?zespol=1847&slupek=01 | 200 | 290 | 291 | 742 | MISS | 1. 1 linii wg pliku, 6 odjazdów |
+| /api/odjazdy?zespol=1847&slupek=01 | 200 | 56 | 56 | 742 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1761&slupek=02 | 200 | 291 | 291 | 905 | MISS | 1. 1 linii wg pliku, 8 odjazdów |
+| /api/odjazdy?zespol=1761&slupek=02 | 200 | 48 | 48 | 905 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2088&slupek=01 | 200 | 326 | 327 | 23368 | MISS | 1. 5 linii wg pliku, 228 odjazdów |
+| /api/odjazdy?zespol=2088&slupek=01 | 200 | 42 | 42 | 23368 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1086&slupek=05 | 200 | 286 | 287 | 3989 | MISS | 1. 2 linii wg pliku, 38 odjazdów |
+| /api/odjazdy?zespol=1086&slupek=05 | 200 | 37 | 38 | 3989 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2168&slupek=02 | 200 | 540 | 541 | 7237 | MISS | 1. 3 linii wg pliku, 74 odjazdów |
+| /api/odjazdy?zespol=2168&slupek=02 | 200 | 53 | 54 | 7237 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6080&slupek=02 | 200 | 19831 | 19832 | 7262 | MISS | 1. 1 linii wg pliku, 72 odjazdów |
+| /api/odjazdy?zespol=6080&slupek=02 | 200 | 53 | 53 | 7262 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3254&slupek=01 | 200 | 308 | 310 | 17295 | MISS | 1. 4 linii wg pliku, 179 odjazdów |
+| /api/odjazdy?zespol=3254&slupek=01 | 200 | 41 | 42 | 17295 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6153&slupek=02 | 200 | 312 | 313 | 3961 | MISS | 1. 2 linii wg pliku, 40 odjazdów |
+| /api/odjazdy?zespol=6153&slupek=02 | 200 | 42 | 42 | 3961 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=5017&slupek=01 | 200 | 533 | 534 | 4103 | MISS | 1. 2 linii wg pliku, 39 odjazdów |
+| /api/odjazdy?zespol=5017&slupek=01 | 200 | 40 | 41 | 4103 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1302&slupek=03 | 200 | 327 | 328 | 9955 | MISS | 1. 6 linii wg pliku, 98 odjazdów |
+| /api/odjazdy?zespol=1302&slupek=03 | 200 | 42 | 42 | 9955 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2032&slupek=04 | 502 | 449 | 449 | 116 | MISS | 1. 1 linii wg pliku, 0 odjazdów |
+| /api/odjazdy?zespol=2032&slupek=04 | 502 | 567 | 567 | 116 | MISS | 2. (powtórka) |
+| /api/odjazdy?zespol=1298&slupek=02 | 200 | 332 | 333 | 19789 | MISS | 1. 6 linii wg pliku, 204 odjazdów |
+| /api/odjazdy?zespol=1298&slupek=02 | 200 | 37 | 37 | 19789 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1055&slupek=04 | 200 | 297 | 298 | 11691 | MISS | 1. 5 linii wg pliku, 118 odjazdów |
+| /api/odjazdy?zespol=1055&slupek=04 | 200 | 38 | 39 | 11691 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1862&slupek=01 | 200 | 281 | 282 | 1131 | MISS | 1. 1 linii wg pliku, 10 odjazdów |
+| /api/odjazdy?zespol=1862&slupek=01 | 200 | 41 | 42 | 1131 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1537&slupek=01 | 200 | 306 | 307 | 2119 | MISS | 1. 2 linii wg pliku, 20 odjazdów |
+| /api/odjazdy?zespol=1537&slupek=01 | 200 | 43 | 43 | 2119 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1038&slupek=01 | 200 | 315 | 316 | 5494 | MISS | 1. 1 linii wg pliku, 55 odjazdów |
+| /api/odjazdy?zespol=1038&slupek=01 | 200 | 40 | 41 | 5494 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3413&slupek=01 | 200 | 319 | 321 | 3832 | MISS | 1. 1 linii wg pliku, 37 odjazdów |
+| /api/odjazdy?zespol=3413&slupek=01 | 200 | 42 | 43 | 3832 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=4369&slupek=01 | 200 | 298 | 299 | 3927 | MISS | 1. 1 linii wg pliku, 37 odjazdów |
+| /api/odjazdy?zespol=4369&slupek=01 | 200 | 65 | 66 | 3927 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=4124&slupek=02 | 200 | 304 | 305 | 5396 | MISS | 1. 1 linii wg pliku, 53 odjazdów |
+| /api/odjazdy?zespol=4124&slupek=02 | 200 | 37 | 37 | 5396 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3424&slupek=01 | 200 | 328 | 330 | 5922 | MISS | 1. 4 linii wg pliku, 57 odjazdów |
+| /api/odjazdy?zespol=3424&slupek=01 | 200 | 45 | 46 | 5922 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1746&slupek=01 | 200 | 280 | 281 | 876 | MISS | 1. 1 linii wg pliku, 7 odjazdów |
+| /api/odjazdy?zespol=1746&slupek=01 | 200 | 37 | 37 | 876 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1010&slupek=04 | 200 | 312 | 313 | 13862 | MISS | 1. 2 linii wg pliku, 143 odjazdów |
+| /api/odjazdy?zespol=1010&slupek=04 | 200 | 46 | 47 | 13862 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3058&slupek=02 | 200 | 420 | 421 | 46727 | MISS | 1. 10 linii wg pliku, 461 odjazdów |
+| /api/odjazdy?zespol=3058&slupek=02 | 200 | 37 | 38 | 46727 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3478&slupek=02 | 200 | 276 | 276 | 950 | MISS | 1. 1 linii wg pliku, 9 odjazdów |
+| /api/odjazdy?zespol=3478&slupek=02 | 200 | 40 | 40 | 950 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=5205&slupek=02 | 200 | 284 | 285 | 7774 | MISS | 1. 1 linii wg pliku, 75 odjazdów |
+| /api/odjazdy?zespol=5205&slupek=02 | 200 | 38 | 38 | 7774 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1474&slupek=03 | 200 | 291 | 292 | 7751 | MISS | 1. 1 linii wg pliku, 76 odjazdów |
+| /api/odjazdy?zespol=1474&slupek=03 | 200 | 37 | 38 | 7751 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3745&slupek=01 | 200 | 286 | 287 | 1601 | MISS | 1. 1 linii wg pliku, 16 odjazdów |
+| /api/odjazdy?zespol=3745&slupek=01 | 200 | 37 | 38 | 1601 | HIT | 2. (powtórka) |
+
+Odjazdy: mediana 1. wywołania 313 ms, 2. wywołania 42 ms; 1. wywołań ≥ 15 s: 2 z 30.

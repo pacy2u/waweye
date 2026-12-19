@@ -137,7 +137,7 @@ async function gtfs(request, fetchImpl, probe) {
 // (the 522 plus lib/warsaw.js's retry), nothing in between. So if an attempt has not answered within `after` ms, or answered
 // 5xx or failed, start another (at most `tries` in all) and use the first answer below 500; the others are aborted. The city
 // endpoints used here only read data, so a repeated POST changes nothing. All attempts bad: the last answer (or error) stands.
-const HEDGE_MS = 2500, HEDGE_LIST_MS = 5000, HEDGE_TRIES = 3;
+const HEDGE_MS = 1500, HEDGE_LIST_MS = 5000, HEDGE_TRIES = 3; // 2026-12-19: 40 of 45 cold /api/odjazdy answered in 0.27-0.55 s in all, the other 5 in 19.7-39 s
 function hedgedFetch(fetchImpl, url, init, { after = HEDGE_MS, tries = HEDGE_TRIES } = {}) {
   return new Promise((resolve, reject) => {
     const ctrls = [];
