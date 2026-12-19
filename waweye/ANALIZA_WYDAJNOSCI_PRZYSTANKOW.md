@@ -1,6 +1,6 @@
 # wawEye: analiza czasu odpowiedzi przystanków i odjazdów
 
-Stan na 2026-12-19, ok. 12:20 czasu warszawskiego (analiza w nocy, pomiar produkcji o 12:06–12:15, gdy właściciel dopuścił `waweye.vercel.app` w sieci sesji). Autor: Claude. API miasta nadal niedostępne z sesji.
+Stan na 2026-12-19, ok. 14:00 czasu warszawskiego (analiza w nocy, pomiar „przed” o 12:06–12:15, wdrożenie P1–P4 w PR #140 o 13:37, pomiar „po” o 13:49). Autor: Claude. API miasta nadal niedostępne z sesji.
 Znaczniki pewności: [Pewne] sprawdzone w kodzie, danych albo logach, [Prawdopodobne] silne przesłanki, [Zgaduję] luka w danych.
 
 ## 1. Odpowiedź w skrócie
@@ -12,7 +12,16 @@ Znaczniki pewności: [Pewne] sprawdzone w kodzie, danych albo logach, [Prawdopod
 - **Potwierdzone na produkcji (2026-12-19, 12:06–12:15, 45 losowych słupków):** 40 zimnych otwarć odjazdów trwało 0,27–0,55 s (mediana 0,31 s), a **5 z 45 (11%) trwało 19,7–39 s**. Jedno trafiło na dwa zawieszenia z rzędu. Powtórka z cache CDN: mediana 0,045 s [Pewne]. Co dziewiąte otwarcie odjazdów nowego słupka każe więc użytkownikowi czekać co najmniej 20 s.
 - **Najbliższe przystanki czekają głównie na GPS.** Aplikacja prosi o świeży odczyt wysokiej dokładności z limitem 20 s, a plik przystanków (685 KB, 104 KB po brotli) zaczyna się pobierać dopiero po dotknięciu „Najbliższe przystanki”. Samo liczenie najbliższych trwa poniżej 1 ms, a parsowanie pliku ok. 30 ms na komputerze [Pewne, zmierzone].
 
-Na gałęzi `claude_ap/gifted-volta-5sr7o0` są cztery prototypy z testami (§5, P1–P4). **Nie są wdrożone.** Szacowany efekt po wdrożeniu (do potwierdzenia skryptem z §7):
+**Wynik po wdrożeniu (PR #140, produkcja od 2026-12-19 13:37):** zawieszenia odjazdów zniknęły z próbki. Szczegóły w §7a, surowe dane w §9.
+
+| Odjazdy, pierwsze otwarcie słupka (45 losowych słupków) | Przed (12:06–12:15) | Po (13:49) |
+|---|---|---|
+| Otwarcia trwające ≥ 15 s | **5 z 45** (19,7–39 s) | **0 z 45** |
+| Najwolniejsze otwarcie | 39 s | 1,8 s |
+| Mediana | 0,31 s | 0,24 s |
+| Ponowne otwarcie (cache CDN) | 0,045 s | 0,042 s |
+
+Szacunki sprzed wdrożenia, dla porównania:
 
 | Sytuacja | Dziś | Po P1–P4 |
 |---|---|---|
@@ -71,7 +80,7 @@ Telefon średniej klasy parsuje JSON 3–5 razy wolniej niż serwer, więc plik 
 5. **Plik przystanków pobierany dopiero na żądanie** (dotknięcie przycisku albo zoom 15).
 6. Odjazdy pobierane dopiero po dotknięciu „Odjazdy” przy słupku, bez wstępnego pobrania (§6, R2).
 
-## 5. Prototypy na gałęzi (z testami, niewdrożone)
+## 5. Zmiany P1–P4 (wdrożone w PR #140 2026-12-19)
 
 Wszystkie testy jednostkowe (185/185), progi pokrycia, ESLint i E2E w Chromium (130/130) przechodzą lokalnie [Pewne]. WebKit nie był uruchamiany.
 
@@ -130,10 +139,21 @@ Mierzy plik przystanków, `/api/przystanki` i `/api/odjazdy` dla losowych słupk
 
 Wycofanie: każdy prototyp to osobny, mały fragment kodu. P1 to jedna funkcja w Workerze (`HEDGE_MS`, `HEDGE_LIST_MS`), P2 to jedna linia nagłówka. Dotychczasowa procedura z `README.md` (rollback Vercela i ręczne wdrożenie Workera) wystarcza.
 
+## 7a. Wynik wdrożenia (2026-12-19)
+
+- PR #140 scalony 2026-12-19 ok. 13:34. Worker wdrożony automatycznie o 13:36, testy na `main` przeszły, produkcja Vercel gotowa o 13:37 [Pewne].
+- Pomiar „po” o 13:49 tym samym skryptem i na tej samej liczbie losowych słupków (45) co rano, z sesji Claude'a w chmurze [Pewne]:
+  - **0 z 45** pierwszych otwarć odjazdów trwało ≥ 15 s (rano 5 z 45, czyli 11%);
+  - mediana 0,24 s (rano 0,31 s), 43 z 45 poniżej 0,55 s;
+  - najwolniejsze 1,8 s. To najpewniej zadziałało zapytanie zapasowe Workera po 1,5 s: czas pasuje do 1,5 s + zdrowej odpowiedzi ~0,3 s [Prawdopodobne, bez logu Workera];
+  - żadna odpowiedź nie była częściowa ani zbudowana z linii GTFS (`linesFrom`).
+- Pomiar nie obejmuje P4 („Najbliższe przystanki”), który zależy od przeglądarki i lokalizacji telefonu: do sprawdzenia ręcznie na iPhonie i Androidzie.
+- Ograniczenia: po jednej próbce przed i po, w ciągu dnia. Zawieszenia zdarzały się w 11% otwarć, więc szansa, że 45 otwarć bez poprawki przeszłoby bez żadnego, wynosi ok. 0,5% (0,89^45) [Prawdopodobne, przy założeniu stałego udziału]. Wynik jest więc mocny, ale warto powtórzyć pomiar po dobie i obserwować monitoring (punkty 4–5 wyżej).
+
 ## 8. Otwarte pytania
 
 - Udział zawieszeń: 11% otwarć odjazdów w jednej próbce w południe (45 słupków), czyli ok. 3% na pojedyncze zapytanie [Prawdopodobne]. Zmienność w ciągu doby nieznana; odpowie R5.
-- Czy drugie zapytanie po 1,5 s naprawdę omija 522? Wnioskuję to z tego, że dzisiejsze ponowienie po 20 s przechodzi szybko [Prawdopodobne]. Potwierdzi pomiar „po”.
+- Czy drugie zapytanie po 1,5 s naprawdę omija 522? Pomiar „po” to potwierdza pośrednio: 0 zawieszeń z 45 i jedno otwarcie w 1,8 s (§7a) [Prawdopodobne]. Bezpośredni dowód dałby log Workera (`wrangler tail`).
 - O której miasto zmienia dzień rozkładowy w odjazdach (P2)?
 - Usterka zastana, niezwiązana z wydajnością: po północy lista z poprzedniego dnia (pamięć przeglądarki albo cache) podaje poranne kursy tamtego dnia jako dzisiejsze. P2 tego nie pogarsza, bo dzień kończy się o 03:00, ale warto to sprawdzić.
 
@@ -248,3 +268,104 @@ Pomiar https://waweye.vercel.app, 19.12.2026, 12:07:53 (czas warszawski)
 | /api/odjazdy?zespol=3745&slupek=01 | 200 | 37 | 38 | 1601 | HIT | 2. (powtórka) |
 
 Odjazdy: mediana 1. wywołania 313 ms, 2. wywołania 42 ms; 1. wywołań ≥ 15 s: 2 z 30.
+
+### Pomiar „po” wdrożeniu (PR #140)
+
+Pomiar https://waweye.vercel.app, 19.12.2026, 13:49:10 (czas warszawski)
+
+| adres | status | TTFB ms | razem ms | bajty | x-vercel-cache | uwagi |
+|---|---|---|---|---|---|---|
+| /data/przystanki.json | 200 | 320 | 386 | 683004 | MISS |  |
+| /api/przystanki?lat=52.2297&lon=21.0122&limit=5 | 200 | 711 | 712 | 3164 | MISS |  |
+| /api/odjazdy?zespol=1981&slupek=01 | 200 | 229 | 232 | 1374 | MISS | 1. 1 linii wg pliku, 13 odjazdów |
+| /api/odjazdy?zespol=1981&slupek=01 | 200 | 46 | 47 | 1374 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=4029&slupek=04 | 200 | 307 | 309 | 27404 | MISS | 1. 4 linii wg pliku, 268 odjazdów |
+| /api/odjazdy?zespol=4029&slupek=04 | 200 | 37 | 38 | 27404 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6121&slupek=01 | 200 | 234 | 235 | 5891 | MISS | 1. 2 linii wg pliku, 57 odjazdów |
+| /api/odjazdy?zespol=6121&slupek=01 | 200 | 42 | 43 | 5891 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2106&slupek=01 | 200 | 268 | 269 | 17823 | MISS | 1. 3 linii wg pliku, 172 odjazdów |
+| /api/odjazdy?zespol=2106&slupek=01 | 200 | 40 | 41 | 17823 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2220&slupek=03 | 200 | 242 | 243 | 7903 | MISS | 1. 1 linii wg pliku, 78 odjazdów |
+| /api/odjazdy?zespol=2220&slupek=03 | 200 | 53 | 54 | 7903 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1947&slupek=07 | 200 | 530 | 530 | 14724 | MISS | 1. 5 linii wg pliku, 152 odjazdów |
+| /api/odjazdy?zespol=1947&slupek=07 | 200 | 44 | 45 | 14724 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1231&slupek=03 | 200 | 231 | 233 | 10563 | MISS | 1. 1 linii wg pliku, 100 odjazdów |
+| /api/odjazdy?zespol=1231&slupek=03 | 200 | 41 | 42 | 10563 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3185&slupek=02 | 200 | 239 | 240 | 1022 | MISS | 1. 4 linii wg pliku, 9 odjazdów |
+| /api/odjazdy?zespol=3185&slupek=02 | 200 | 40 | 41 | 1022 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=5211&slupek=01 | 200 | 221 | 222 | 5939 | MISS | 1. 1 linii wg pliku, 52 odjazdów |
+| /api/odjazdy?zespol=5211&slupek=01 | 200 | 45 | 45 | 5939 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6651&slupek=01 | 200 | 224 | 224 | 1864 | MISS | 1. 1 linii wg pliku, 17 odjazdów |
+| /api/odjazdy?zespol=6651&slupek=01 | 200 | 41 | 42 | 1864 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2147&slupek=01 | 200 | 270 | 271 | 14828 | MISS | 1. 7 linii wg pliku, 148 odjazdów |
+| /api/odjazdy?zespol=2147&slupek=01 | 200 | 48 | 49 | 14828 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3282&slupek=04 | 200 | 344 | 345 | 13980 | MISS | 1. 3 linii wg pliku, 137 odjazdów |
+| /api/odjazdy?zespol=3282&slupek=04 | 200 | 36 | 36 | 13980 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1277&slupek=07 | 200 | 340 | 341 | 21151 | MISS | 1. 2 linii wg pliku, 215 odjazdów |
+| /api/odjazdy?zespol=1277&slupek=07 | 200 | 45 | 46 | 21151 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3258&slupek=01 | 200 | 306 | 307 | 33979 | MISS | 1. 9 linii wg pliku, 337 odjazdów |
+| /api/odjazdy?zespol=3258&slupek=01 | 200 | 37 | 38 | 33979 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3206&slupek=01 | 200 | 242 | 244 | 17143 | MISS | 1. 3 linii wg pliku, 167 odjazdów |
+| /api/odjazdy?zespol=3206&slupek=01 | 200 | 53 | 53 | 17143 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3397&slupek=01 | 200 | 240 | 241 | 3896 | MISS | 1. 3 linii wg pliku, 37 odjazdów |
+| /api/odjazdy?zespol=3397&slupek=01 | 200 | 38 | 39 | 3896 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2028&slupek=01 | 200 | 301 | 302 | 21047 | MISS | 1. 6 linii wg pliku, 194 odjazdów |
+| /api/odjazdy?zespol=2028&slupek=01 | 200 | 38 | 40 | 21047 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6217&slupek=02 | 200 | 235 | 236 | 2053 | MISS | 1. 1 linii wg pliku, 19 odjazdów |
+| /api/odjazdy?zespol=6217&slupek=02 | 200 | 83 | 85 | 2053 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1854&slupek=02 | 200 | 216 | 217 | 1513 | MISS | 1. 1 linii wg pliku, 14 odjazdów |
+| /api/odjazdy?zespol=1854&slupek=02 | 200 | 37 | 38 | 1513 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3403&slupek=02 | 200 | 235 | 236 | 12474 | MISS | 1. 2 linii wg pliku, 122 odjazdów |
+| /api/odjazdy?zespol=3403&slupek=02 | 200 | 38 | 39 | 12474 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3073&slupek=02 | 200 | 216 | 217 | 5573 | MISS | 1. 1 linii wg pliku, 52 odjazdów |
+| /api/odjazdy?zespol=3073&slupek=02 | 200 | 47 | 48 | 5573 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2077&slupek=02 | 200 | 219 | 220 | 5354 | MISS | 1. 1 linii wg pliku, 54 odjazdów |
+| /api/odjazdy?zespol=2077&slupek=02 | 200 | 46 | 46 | 5354 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1089&slupek=03 | 200 | 268 | 269 | 6902 | MISS | 1. 2 linii wg pliku, 73 odjazdów |
+| /api/odjazdy?zespol=1089&slupek=03 | 200 | 89 | 89 | 6902 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1684&slupek=02 | 200 | 222 | 223 | 4488 | MISS | 1. 1 linii wg pliku, 43 odjazdów |
+| /api/odjazdy?zespol=1684&slupek=02 | 200 | 39 | 40 | 4488 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1981&slupek=01 | 200 | 42 | 43 | 1374 | HIT | 1. 1 linii wg pliku, 13 odjazdów |
+| /api/odjazdy?zespol=1981&slupek=01 | 200 | 40 | 41 | 1374 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=5072&slupek=01 | 200 | 271 | 271 | 13663 | MISS | 1. 5 linii wg pliku, 129 odjazdów |
+| /api/odjazdy?zespol=5072&slupek=01 | 200 | 38 | 38 | 13663 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1775&slupek=01 | 200 | 244 | 244 | 1548 | MISS | 1. 1 linii wg pliku, 14 odjazdów |
+| /api/odjazdy?zespol=1775&slupek=01 | 200 | 38 | 38 | 1548 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1416&slupek=01 | 200 | 223 | 224 | 1404 | MISS | 1. 2 linii wg pliku, 13 odjazdów |
+| /api/odjazdy?zespol=1416&slupek=01 | 200 | 43 | 44 | 1404 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1023&slupek=03 | 200 | 228 | 229 | 5382 | MISS | 1. 2 linii wg pliku, 54 odjazdów |
+| /api/odjazdy?zespol=1023&slupek=03 | 200 | 41 | 41 | 5382 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3079&slupek=01 | 200 | 230 | 230 | 5011 | MISS | 1. 1 linii wg pliku, 52 odjazdów |
+| /api/odjazdy?zespol=3079&slupek=01 | 200 | 38 | 39 | 5011 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3420&slupek=01 | 200 | 310 | 310 | 15819 | MISS | 1. 7 linii wg pliku, 155 odjazdów |
+| /api/odjazdy?zespol=3420&slupek=01 | 200 | 42 | 42 | 15819 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3296&slupek=02 | 200 | 230 | 231 | 3649 | MISS | 1. 1 linii wg pliku, 36 odjazdów |
+| /api/odjazdy?zespol=3296&slupek=02 | 200 | 39 | 39 | 3649 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1672&slupek=01 | 200 | 235 | 236 | 528 | MISS | 1. 1 linii wg pliku, 4 odjazdów |
+| /api/odjazdy?zespol=1672&slupek=01 | 200 | 345 | 345 | 528 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3978&slupek=01 | 200 | 216 | 217 | 950 | MISS | 1. 1 linii wg pliku, 9 odjazdów |
+| /api/odjazdy?zespol=3978&slupek=01 | 200 | 42 | 43 | 950 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3215&slupek=02 | 200 | 264 | 265 | 4090 | MISS | 1. 3 linii wg pliku, 39 odjazdów |
+| /api/odjazdy?zespol=3215&slupek=02 | 200 | 36 | 37 | 4090 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1506&slupek=01 | 200 | 254 | 255 | 14198 | MISS | 1. 4 linii wg pliku, 132 odjazdów |
+| /api/odjazdy?zespol=1506&slupek=01 | 200 | 52 | 53 | 14198 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3344&slupek=02 | 200 | 224 | 225 | 4529 | MISS | 1. 1 linii wg pliku, 41 odjazdów |
+| /api/odjazdy?zespol=3344&slupek=02 | 200 | 56 | 56 | 4529 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6002&slupek=03 | 200 | 1823 | 1824 | 14738 | MISS | 1. 2 linii wg pliku, 147 odjazdów |
+| /api/odjazdy?zespol=6002&slupek=03 | 200 | 44 | 45 | 14738 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=4129&slupek=02 | 200 | 244 | 245 | 11265 | MISS | 1. 2 linii wg pliku, 110 odjazdów |
+| /api/odjazdy?zespol=4129&slupek=02 | 200 | 38 | 39 | 11265 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=3357&slupek=02 | 200 | 228 | 229 | 1239 | MISS | 1. 1 linii wg pliku, 11 odjazdów |
+| /api/odjazdy?zespol=3357&slupek=02 | 200 | 40 | 40 | 1239 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=6186&slupek=01 | 200 | 216 | 217 | 1994 | MISS | 1. 1 linii wg pliku, 20 odjazdów |
+| /api/odjazdy?zespol=6186&slupek=01 | 200 | 41 | 42 | 1994 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=4222&slupek=02 | 200 | 246 | 247 | 10893 | MISS | 1. 3 linii wg pliku, 108 odjazdów |
+| /api/odjazdy?zespol=4222&slupek=02 | 200 | 45 | 47 | 10893 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=7013&slupek=03 | 200 | 400 | 401 | 7295 | MISS | 1. 5 linii wg pliku, 70 odjazdów |
+| /api/odjazdy?zespol=7013&slupek=03 | 200 | 38 | 38 | 7295 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=1013&slupek=07 | 200 | 251 | 252 | 14012 | MISS | 1. 1 linii wg pliku, 142 odjazdów |
+| /api/odjazdy?zespol=1013&slupek=07 | 200 | 38 | 39 | 14012 | HIT | 2. (powtórka) |
+| /api/odjazdy?zespol=2348&slupek=01 | 200 | 257 | 259 | 18916 | MISS | 1. 5 linii wg pliku, 171 odjazdów |
+| /api/odjazdy?zespol=2348&slupek=01 | 200 | 44 | 44 | 18916 | HIT | 2. (powtórka) |
+
+Odjazdy: mediana 1. wywołania 241 ms, 2. wywołania 42 ms; 1. wywołań ≥ 15 s: 0 z 45.
