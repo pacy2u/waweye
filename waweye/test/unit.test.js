@@ -561,6 +561,26 @@ test('health check: supplier failures (5xx, timeouts from the Warsaw API) are to
   assert.equal(evaluate(liveSet()).kind, null);
 });
 
+test('health check: a 404 is the supplier\'s only with the city\'s outage page, judged for each resource', () => {
+  const cat = (spoil) => { const d = liveSet(); spoil(d); return evaluate(d); };
+  const down = 'HTTP 404 (miasto: Niedostępność serwisu Przepraszamy) [Cloudflare FRA]', gone = 'HTTP 404 [Cloudflare FRA]';
+  const fail = (error) => ({ status: 502, body: { error }, ms: 1 });
+  // As in alert #152 (2026-12-28): the outage page for most resources, a timeout for one of them.
+  let r = cat((d) => { d.vehicles = fail(`bus: ${down}; tram: ${down}`); d.parking = fail('The operation was aborted due to timeout'); d.incidents = fail(down); d.fleet = fail(down); });
+  assert.equal(r.kind, 'dostawca'); assert.deepEqual(r.rows.map((x) => x.kind), ['dostawca', 'dostawca', 'dostawca', 'dostawca']);
+  r = cat((d) => { d.vehicles.body.errors = [`tram: ${down}`]; });
+  assert.equal(r.kind, 'dostawca');
+  // A 404 without that page stays ours, on every resource at once, with another page, or next to a supplier failure.
+  r = cat((d) => { d.vehicles = fail(`bus: ${gone}; tram: ${gone}`); d.parking = fail(gone); d.incidents = fail(gone); d.fleet = fail(gone); });
+  assert.deepEqual(r.rows.map((x) => x.kind), ['aplikacja', 'aplikacja', 'aplikacja', 'aplikacja']);
+  for (const error of ['HTTP 404 (miasto: Nie znaleziono strony)', `bus: ${down}; tram: ${gone}`, `bus: HTTP 522; tram: ${gone}`]) {
+    assert.equal(cat((d) => { d.vehicles = fail(error); }).kind, 'aplikacja', error);
+  }
+  // One changed address during the outage: that row is ours, the others are the supplier's.
+  r = cat((d) => { d.parking = fail(gone); d.incidents = fail(down); });
+  assert.deepEqual(r.rows.map((x) => x.kind), [null, 'aplikacja', 'dostawca', null]); assert.equal(r.kind, 'aplikacja');
+});
+
 test('health check run: a supplier failure is checked again later and passes quietly; an application failure does not wait', async () => {
   const { monitor } = require('../scripts/check-production');
   const meta = { valid: { from: '2026-01-01', to: '2099-01-01' }, refreshed: new Date().toISOString(), lines: 300 };
@@ -642,6 +662,25 @@ test('worker names its Cloudflare location on relayed answers and failures; the 
   assert.equal(failed.status, 502); assert.equal(failed.headers.get('x-colo'), 'WAW');
   const f = async () => new Response('error code: 522', { status: 522, headers: { 'x-colo': 'WAW' } });
   await assert.rejects(fetchIncidents({ fetchImpl: f, upstream: { url: 'https://w.dev', secret: 's3' } }), /^Error: HTTP 522 \[Cloudflare WAW\]$/);
+});
+
+test('worker explains an error page of the city; through the client the monitoring sees a supplier failure', async () => {
+  const { handle } = await import('../worker/index.js');
+  const env = { PROXY_SECRET: 's3', WARSAW_API_KEY: 'KEY' };
+  // The start of the page seen on 2026-12-31; the text after the title is made up.
+  const page = '<!DOCTYPE html><html><head><title>Niedostępność serwisu</title><style>:root { --padding: 0px 10px 10px; }</style></head><body><h1>Przepraszamy</h1>' + '<p>tekst</p>'.repeat(50) + '</body></html>';
+  const through = (status, text) => async (url, init) => handle(new Request(url, init), env, async () => new Response(text, { status }));
+  const upstream = { url: 'https://w.dev/', secret: 's3' };
+  const res = await through(404, page)('https://w.dev/?resource=fleet', { headers: { 'x-proxy-secret': 's3' } });
+  assert.equal(res.status, 404);
+  const { error } = await res.json();
+  assert.match(error, /^miasto: Niedostępność serwisu Przepraszamy tekst/); assert.ok(error.length <= 88); assert.ok(!error.includes('padding'));
+  const message = await fetchIncidents({ fetchImpl: through(404, page), upstream }).then(() => null, (e) => e.message);
+  const d = liveSet(); d.incidents = { status: 502, body: { error: message }, ms: 1 };
+  assert.equal(evaluate(d).kind, 'dostawca', message);
+  // JSON errors and an empty answer are relayed as they are; a 404 that says something else stays the application's.
+  await assert.rejects(fetchIncidents({ fetchImpl: through(404, '{"error":"Not found"}'), upstream }), /^Error: HTTP 404 \(Not found\)$/);
+  await assert.rejects(fetchIncidents({ fetchImpl: through(404, ''), upstream }), /^Error: HTTP 404$/);
 });
 
 // ---- Sport classes ("Zajęcia sportowe") ----

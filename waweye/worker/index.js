@@ -180,6 +180,10 @@ async function callWarsaw(env, fetchImpl, url, body, hedge) {
   return res;
 }
 
+// The readable start of an HTML (or plain text) error page; styles and scripts are dropped with their contents.
+const pageText = (html, max) => html.replace(/<(style|script)\b[\s\S]*?(<\/\1>|$)/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+const isJson = (text) => { try { JSON.parse(text); return true; } catch { return false; } };
+
 export { hedgedFetch };
 
 export async function handle(request, env, fetchImpl) {
@@ -205,7 +209,7 @@ export async function handle(request, env, fetchImpl) {
       if (res.ok) return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
       // The city's errors (a 522 from its own Cloudflare is an HTML page) say little by status alone: add how long it took, who
       // answered and the start of the page, so a failing pole can be diagnosed from the app's error message.
-      const snippet = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+      const snippet = pageText(text, 160);
       const who = [res.headers.get('server'), res.headers.get('cf-ray') && 'ray ' + res.headers.get('cf-ray')].filter(Boolean).join(', ');
       return json({ error: `miasto po ${Date.now() - t0} ms${who ? ' (' + who + ')' : ''}${snippet ? ': ' + snippet : ''}` }, res.status);
     } catch (e) {
@@ -221,7 +225,15 @@ export async function handle(request, env, fetchImpl) {
   try {
     // Whole datasets (vehicles are ~1 MB) are given longer before a second request, so a merely slow answer is not fetched twice.
     const res = await callWarsaw(env, fetchImpl, resourceUrl || ENDPOINT, resourceUrl ? null : { type: Number(type) }, { after: HEDGE_LIST_MS });
-    return new Response(await res.text(), { status: res.status, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
+    let text = await res.text();
+    // An error that is a web page becomes {error} with the start of its text: during the city's outage (since 2026-12-28) every
+    // resource answers 404 with the page "Niedostępność serwisu", which scripts/check-production.js must tell from a changed
+    // address (also a 404). Short, because the app shows it in the status bar. JSON errors pass through unchanged.
+    if (!res.ok && !isJson(text)) {
+      const snippet = pageText(text, 80);
+      if (snippet) text = JSON.stringify({ error: `miasto: ${snippet}` });
+    }
+    return new Response(text, { status: res.status, headers: { 'Content-Type': 'application/json', 'x-colo': colo } });
   } catch (e) {
     const r = json({ error: 'upstream: ' + e.message }, 502);
     r.headers.set('x-colo', colo);

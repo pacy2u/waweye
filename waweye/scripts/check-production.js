@@ -2,8 +2,8 @@
 // Production health check: do all live data sources answer, and do vehicles join with the fleet dataset?
 // Run: node scripts/check-production.js [base URL, default https://waweye.vercel.app]
 // Prints a Markdown report (Polish, it becomes the body of the alert issue); exit code 1 when something is wrong.
-// Each problem is either the data supplier's (the Warsaw API timed out or answered 5xx, e.g. 522 through the Worker) or
-// the application's (anything else). Supplier outages usually pass within minutes (5 of 5 alerts in Oct 2026), so a
+// Each problem is either the data supplier's (the Warsaw API timed out, answered 5xx, e.g. 522 through the Worker, or
+// answered 404 with its "Niedostępność serwisu" page) or the application's (anything else). Supplier outages usually pass within minutes (5 of 5 alerts in Oct 2026), so a
 // supplier-only failure is checked once more after SUPPLIER_RECHECK_MS before it counts.
 // WAWEYE_KATEGORIE=<file> appends the final category (ok | dostawca | aplikacja) as one line, for the monitoring workflow.
 // Redirect mode: node scripts/check-production.js --przekierowanie <old address> <new address> checks that the old
@@ -20,7 +20,13 @@ const SUPPLIER_RECHECK_MS = 240000; // 2026-10: supplier 522s lasted from ~30 s 
 const SUPPLIER = /\bHTTP 5\d\d\b|timeout|timed out|aborted|UND_ERR|ECONN|ENOTFOUND|EAI_AGAIN|fetch failed|upstream:/i;
 // ...unless it names our own setup (a missing key or Worker address, a refused secret or token), even inside a 5xx.
 const OURS = /missing|brak UPSTREAM|forbidden|unauthor|token|klucz|apikey/i;
-const supplierText = (t) => SUPPLIER.test(t) && !OURS.test(t);
+// The city's outage page, as the Worker relays it. Any other 404 (e.g. a changed API address) is ours to fix, also when it comes
+// together with a supplier failure ("bus: HTTP 522; tram: HTTP 404").
+const OUTAGE_PAGE = /\bHTTP 404 \(miasto: Niedostępność serwisu/gi;
+const supplierText = (t) => {
+  const rest = t.replace(OUTAGE_PAGE, '');
+  return (rest !== t || SUPPLIER.test(t)) && !/\bHTTP 404\b/.test(rest) && !OURS.test(t);
+};
 const ROUTES_MAX_AGE_MS = 48 * 3600e3; // the route store is refreshed daily (vercel.json cron); two missed days is a problem // too few vehicles of a type (e.g. trams at night) say nothing about the join
 
 async function get(base, path, fetchImpl = fetch) {
@@ -124,7 +130,7 @@ function evaluate({ vehicles, parking, incidents, fleet, routes }, now = Date.no
 }
 
 const KIND_TEXT = {
-  dostawca: 'Kategoria: **dostawca danych** – API Warszawy (lub połączenie Workera z nim) nie odpowiedziało; kod aplikacji działa.',
+  dostawca: 'Kategoria: **dostawca danych** – API Warszawy (lub połączenie Workera z nim) nie odpowiedziało albo miasto wyłączyło serwis; kod aplikacji działa.',
   aplikacja: 'Kategoria: **aplikacja** – błąd po stronie wawEye (wdrożenie, konfiguracja, format danych, odświeżanie tras).',
 };
 const KIND_CELL = { dostawca: 'BŁĄD (dostawca)', aplikacja: 'BŁĄD (aplikacja)' };
